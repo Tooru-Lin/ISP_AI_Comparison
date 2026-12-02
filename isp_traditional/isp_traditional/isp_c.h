@@ -123,9 +123,7 @@ extern "C" {
         ISP_Context* ctx,
         ISP_Mat* raw,
         float black_level,
-        float white_level,
-        float Target_P50, 
-        bool doDigitalGain);
+        float white_level);
 
     // Denoise_Bilateral
     ISP_API ISP_ErrCode ISP_Denoise_Bilateral(
@@ -238,24 +236,22 @@ extern "C" {
     // ctx: ISP 上下文
     // modelPath: NULL 結尾的路徑字串 (ANSI)
     // 回傳 ISP_ErrCode
-    ISP_API ISP_ErrCode ISP_SetAiDemosaicModel(ISP_Context* ctx, const char* modelPath);
+    ISP_API ISP_ErrCode ISP_SetAiDenoiseModel(ISP_Context* ctx, const char* modelPath);
 
     // 使用指定 modelPath 做一次性推論（不修改 ctx 的已載入模型）
     // raw: 輸入 Bayer 或 raw Mat（由呼叫端保證格式）
     // out_bgr32: 輸出 3-channel CV_32F BGR（由函式配置，呼叫端負責 ISP_Mat_Release）
-    // modelPath: 若為 NULL，行為等同 ISP_AiDemosaic（使用已載入模型）
+    // modelPath: 若為 NULL，行為等同 ISP_AiDenoise（使用已載入模型）
     // 回傳 ISP_ErrCode
-    ISP_API ISP_ErrCode ISP_AiDemosaicWithModel(
+    ISP_API ISP_ErrCode ISP_AiDenoiseWithModel(
         ISP_Context* ctx,
         ISP_Mat* raw,
-        ISP_Mat* out_bgr32,
         const char* modelPath);
 
-    // 使用先前透過 ISP_SetAiDemosaicModel 載入的模型進行推論
-    ISP_API ISP_ErrCode ISP_AiDemosaic(
+    // 使用先前透過 ISP_SetAiDenoiseModel 載入的模型進行推論
+    ISP_API ISP_ErrCode ISP_AiDenoise(
         ISP_Context* ctx,
-        ISP_Mat* raw,
-        ISP_Mat* out_bgr32);
+        ISP_Mat* raw);
 
 #ifdef __cplusplus
 }

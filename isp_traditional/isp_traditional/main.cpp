@@ -61,16 +61,16 @@ int main() {
 
         isp.showPreview(raw32, "White Level Normalization", scale);
     }
-
+    
 
     //......................................................................................................//
     // 白平衡
 
     if (isp.getParamBool("DoAWB"))
     {
-        double gain_R = 0;
-        double gain_G = 0;
-        double gain_B = 0;
+        double gain_R = 1;
+        double gain_G = 1;
+        double gain_B = 1;
         cv::Mat bgr32_tmp; // 在 switch 外初始化
 
         switch (isp.getParamAWB())
@@ -89,7 +89,7 @@ int main() {
                     std::cerr << "applyAWBGain failed with ErrCode=" << static_cast<int>(ec) << std::endl;
                 }
 
-                //isp.showPreview(raw32, "AWB (Default)", scale);
+                isp.showPreview(raw32, "AWB (Default)", scale);
             }
             break;
             case ISP::AWB_Method::GrayWorld:
@@ -140,10 +140,11 @@ int main() {
     if (ec != ISP::ErrCode::Ok) {
         std::cerr << "calExposureGainByP50_RGGB failed with ErrCode=" << static_cast<int>(ec) << std::endl;
     }
+    isp.showPreview(raw32, "Normalize P50", scale);
     //......................................................................................................//
 
 
-    if (isp.getParamBool("DoDenoise"))
+    if (isp.getParamBool("DoDenoise") && isp.getParamDenoise() == ISP::Denoise_Method::Default)
     {
         ec = isp.Denoise_Bilateral(raw32);
         if (ec != ISP::ErrCode::Ok) {
@@ -152,23 +153,7 @@ int main() {
         }
         //isp.showPreview(raw32, "Denoise", scale);
     }
-
-
-    //......................................................................................................//
-
-    // 去馬賽克 (Demosaic)
-    cv::Mat bgr32;
-    if (isp.getParamBool("DoDemosaic") && isp.getParamDemosaic() == ISP::Demosaic_Method::Default)
-    {
-        ec = isp.demosaic(raw32, bgr32);
-        if (ec != ISP::ErrCode::Ok) {
-            std::cerr << "Demosaic failed with ErrCode=" << static_cast<int>(ec) << std::endl;
-            return -1;
-        }
-
-        isp.showPreview(bgr32, "Demosaic", scale);
-    }
-    else if (isp.getParamBool("DoDemosaic") && isp.getParamDemosaic() == ISP::Demosaic_Method::AI)
+    else if (isp.getParamBool("DoDenoise") && isp.getParamDenoise() == ISP::Denoise_Method::AI)
     {
         // 使用標準 C++ 字串拼接，並檢查檔案是否存在
         std::string modelPath = ModelDir + "/model_raw.onnx";
@@ -179,7 +164,23 @@ int main() {
         }
         mf.close();
 
-        ec = isp.aiDemosaicWithModel(raw32, bgr32, modelPath.c_str());
+        ec = isp.aiDenoiseWithModel(raw32, modelPath.c_str());
+        if (ec != ISP::ErrCode::Ok) {
+            std::cerr << "Denoise failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+            return -1;
+        }
+
+        isp.showPreview(raw32, "Denoise", scale);
+    }
+
+
+    //......................................................................................................//
+
+    // 去馬賽克 (Demosaic)
+    cv::Mat bgr32;
+    if (isp.getParamBool("DoDemosaic"))
+    {
+        ec = isp.demosaic(raw32, bgr32);
         if (ec != ISP::ErrCode::Ok) {
             std::cerr << "Demosaic failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return -1;
@@ -187,12 +188,12 @@ int main() {
 
         isp.showPreview(bgr32, "Demosaic", scale);
     }
-
+    
     //......................................................................................................//
 
 
     // 色彩校正
-    if (isp.getParamDemosaic() == ISP::Demosaic_Method::Default && isp.getParamBool("DoCCM"))
+    if (isp.getParamBool("DoCCM"))
     {
         printMat(cam_rgb, "cam_rgb");
 
@@ -224,15 +225,15 @@ int main() {
 
 
     // 色調映射
-    if (isp.getParamDemosaic() == ISP::Demosaic_Method::Default && isp.getParamBool("DoGamma"))
+    if (isp.getParamBool("DoGamma"))
     {
         ec = isp.applyToneMapping(bgr32, 1.8f);
         if (ec != ISP::ErrCode::Ok) {
             std::cerr << "applyToneMapping failed with ErrCode=" << static_cast<int>(ec) << std::endl;
         }
 
-        cv::threshold(bgr32, bgr32, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
-        cv::threshold(bgr32, bgr32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
+        //cv::threshold(bgr32, bgr32, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
+        //cv::threshold(bgr32, bgr32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
         isp.showPreview(bgr32, "Tone Mapping", scale);
     }
 
@@ -240,7 +241,7 @@ int main() {
 
     // 銳化
 
-    if (isp.getParamDemosaic() == ISP::Demosaic_Method::Default && isp.getParamBool("DoSharpen"))
+    if (isp.getParamBool("DoSharpen"))
     {
         ec = isp.sharpening(bgr32, 0.5);
         if (ec != ISP::ErrCode::Ok) {

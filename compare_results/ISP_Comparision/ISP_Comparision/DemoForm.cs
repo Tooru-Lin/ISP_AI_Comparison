@@ -213,7 +213,7 @@ namespace ISP_Comparison
                 if (outputs.Count != 0)
                 {
                     if (outputs.TryGetValue("Output_Color", out var oc) && oc is ISP_Mat ocmat) outputColor = ocmat;
-                    if (outputs.TryGetValue("Output_Channel", out var ch) && ch is ISP_Mat chmat) outputGrey = chmat;
+                    if (outputs.TryGetValue("Output_Grey", out var ch) && ch is ISP_Mat chmat) outputGrey = chmat;
 
                     // 若有 timings 則顯示（非同步安全：timings 是呼叫端 snapshot）
                     if (outputs.TryGetValue("Timings", out var t) && t is Dictionary<string, TimeSpan> timings)
@@ -223,7 +223,7 @@ namespace ISP_Comparison
                 // 顯示影像
                 if (outputColor.data != IntPtr.Zero)
                     viewer1.SetImage(Analysis.ToBitmap(outputColor));
-                else if (outputColor.channels == 3)
+                else if (outputColor.channels == 4)
                     viewer1.SetImage(ToBitmapSelectChannel(outputColor, 1, 1.0f));
                 else
                     viewer1.SetImage(Analysis.ToBitmap(outputGrey));
@@ -256,7 +256,7 @@ namespace ISP_Comparison
                 if (outputs != null)
                 {
                     if (outputs.TryGetValue("Output_Color", out var oc) && oc is ISP_Mat ocmat) outputColor = ocmat;
-                    if (outputs.TryGetValue("Output_Channel", out var ch) && ch is ISP_Mat chmat) outputGrey = chmat;
+                    if (outputs.TryGetValue("Output_Grey", out var ch) && ch is ISP_Mat chmat) outputGrey = chmat;
 
                     if (outputs.TryGetValue("Timings", out var t) && t is Dictionary<string, TimeSpan> timings)
                         UpdateTimingLabels(timings, 2);

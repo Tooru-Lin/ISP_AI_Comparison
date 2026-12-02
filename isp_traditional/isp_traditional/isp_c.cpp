@@ -153,7 +153,7 @@ void ISP_Destroy(ISP_Context* ctx) {
 //        }
 //
 //        ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
-//        isp->setParamDemosaic(static_cast<ISP::Demosaic_Method>(method));
+//        isp->setParamDemosaic(static_cast<ISP::Denoise_Method>(method));
 //        return ISP_OK;
 //    }
 //    catch (const std::exception& ex) {
@@ -240,9 +240,7 @@ ISP_ErrCode ISP_BlackAndWhiteLevelCorrection(
     ISP_Context* ctx,
     ISP_Mat* raw,
     float black_level,
-    float white_level,
-    float Target_P50, 
-    bool doDigitalGain = 1) {
+    float white_level) {
     try {
         if (ctx == nullptr || raw == nullptr) {
             return ISP_InvalidInput;
@@ -736,65 +734,53 @@ void ISP_Mat_GetInfo(ISP_Mat* mat, int* rows, int* cols, int* channels, int* typ
         std::cerr << "Exception in ISP_Mat_GetInfo: " << ex.what() << std::endl;
     }
 }
-
-ISP_ErrCode ISP_SetAiDemosaicModel(ISP_Context* ctx, const char* modelPath)
-{
-    if (!ctx || !modelPath) return ISP_InvalidInput;
-    try {
-        ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
-        if (!isp) return ISP_InvalidInput;
-        return static_cast<ISP_ErrCode>(isp->setAiDemosaicModel(modelPath));
-    }
-    catch (...) { return ISP_Exception; }
-}
-
-ISP_ErrCode ISP_AiDemosaicWithModel(
+ISP_ErrCode ISP_AiDenoiseWithModel(
     ISP_Context* ctx,
     ISP_Mat* raw,
-    ISP_Mat* out_bgr32,
     const char* modelPath)
 {
-    if (!ctx || !raw || !out_bgr32) return ISP_InvalidInput;
+    if (!ctx || !raw || !modelPath) return ISP_InvalidInput;
     try {
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         if (!isp) return ISP_InvalidInput;
 
-        // 若給了 modelPath，先載入
-        if (modelPath) {
-            auto ec = isp->setAiDemosaicModel(modelPath);
-            if (ec != ISP::ErrCode::Ok) return static_cast<ISP_ErrCode>(ec);
-        }
-
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
-        cv::Mat out_mat;
-        auto ec = isp->aiDemosaic(raw_mat, out_mat);
-        if (ec != ISP::ErrCode::Ok) return static_cast<ISP_ErrCode>(ec);
 
-        ISP_Mat* tmp = cvmat_to_isp_mat(out_mat);
-        if (!tmp) return ISP_Exception;
-        *out_bgr32 = *tmp;
-        delete tmp;
+        auto ec = isp->aiDenoiseWithModel(raw_mat, modelPath);
+        if (ec != ISP::ErrCode::Ok) return static_cast<ISP_ErrCode>(ec);
+        raw = cvmat_to_isp_mat(raw_mat);
+        if (!raw) return ISP_Exception;
         return ISP_OK;
     }
     catch (...) { return ISP_Exception; }
 }
 
-ISP_ErrCode ISP_AiDemosaic(ISP_Context* ctx, ISP_Mat* raw, ISP_Mat* out_bgr32)
+
+ISP_ErrCode ISP_SetAiDenoiseModel(ISP_Context* ctx, const char* modelPath)
 {
-    if (!ctx || !raw || !out_bgr32) return ISP_InvalidInput;
+    if (!ctx || !modelPath) return ISP_InvalidInput;
+    try {
+        ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
+        if (!isp) return ISP_InvalidInput;
+        return static_cast<ISP_ErrCode>(isp->setAiDenoiseModel(modelPath));
+    }
+    catch (...) { return ISP_Exception; }
+}
+
+
+ISP_ErrCode ISP_AiDenoise(ISP_Context* ctx, ISP_Mat* raw)
+{
+    if (!ctx || !raw) return ISP_InvalidInput;
     try {
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         if (!isp) return ISP_InvalidInput;
 
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
-        cv::Mat out_mat;
-        auto ec = isp->aiDemosaic(raw_mat, out_mat);
+        auto ec = isp->aiDenoise(raw_mat);
         if (ec != ISP::ErrCode::Ok) return static_cast<ISP_ErrCode>(ec);
 
-        ISP_Mat* tmp = cvmat_to_isp_mat(out_mat);
-        if (!tmp) return ISP_Exception;
-        *out_bgr32 = *tmp;
-        delete tmp;
+        raw = cvmat_to_isp_mat(raw_mat);
+        if (!raw) return ISP_Exception;
         return ISP_OK;
     }
     catch (...) { return ISP_Exception; }

@@ -24,6 +24,7 @@ packages/
 
 # Data folder (排除整個資料夾)
 data/
+runs/
 
 # Others
 *.tmp

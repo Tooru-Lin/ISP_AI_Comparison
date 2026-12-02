@@ -3,7 +3,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 class UNet(nn.Module):
-    def __init__(self, in_channels=4, out_channels=3):
+    def __init__(self, in_channels=4, out_channels=4):
         super().__init__()
 
         # 將 BatchNorm 改為 InstanceNorm，更適合圖像重建/ISP 任務
@@ -29,12 +29,7 @@ class UNet(nn.Module):
         self.up4 = nn.ConvTranspose2d(64, 32, 2, stride=2)
         self.dec4 = CIR(64, 32)
 
-        self.up_final = nn.Sequential(
-            nn.Conv2d(32, 32 * 4, 3, padding=1),
-            nn.PixelShuffle(upscale_factor=2)
-        )
         self.outc = nn.Conv2d(32, out_channels, 1)
-        # self.outc = nn.Conv2d(32, out_channels, 1)
         
         
 
@@ -50,10 +45,6 @@ class UNet(nn.Module):
         d3 = self.dec3(torch.cat([self.up3(d2), e2], dim=1))
         d4 = self.dec4(torch.cat([self.up4(d3), e1], dim=1))
 
-        d_final = self.up_final(d4)  # 這裡把 256x256 放大成 512x512
-        out = self.outc(d_final)
-        return out
-
-        # out = self.outc(d4)
+        out = self.outc(d4)
         
-        # return out
+        return torch.sigmoid(out)

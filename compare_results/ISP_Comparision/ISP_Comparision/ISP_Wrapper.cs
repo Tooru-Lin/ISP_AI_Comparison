@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
 namespace ISP_CSharp
@@ -129,9 +130,7 @@ namespace ISP_CSharp
             IntPtr ctx,
             ref ISP_Mat raw,
             float black_level,
-            float white_level,
-            float Target_P50,
-            bool doDigitalGain);
+            float white_level);
 
         // Demosaic (傳統)
         [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
@@ -154,21 +153,19 @@ namespace ISP_CSharp
 
         // 設定 AI demosaic 模型（回傳 ISP_ErrCode）
         [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern ISP_ErrCode ISP_SetAiDemosaicModel(IntPtr ctx, string modelPath);
+        public static extern ISP_ErrCode ISP_SetAiDenoiseModel(IntPtr ctx, string modelPath);
 
         // AI demosaic（使用已設定的模型）
         [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern ISP_ErrCode ISP_AiDemosaic(
+        public static extern ISP_ErrCode ISP_AiDenoise(
             IntPtr ctx,
-            ref ISP_Mat raw,
-            out ISP_Mat out_bgr32);
+            ref ISP_Mat raw);
 
         // AI demosaic（直接帶 modelPath 的單次呼叫）
         [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern ISP_ErrCode ISP_AiDemosaicWithModel(
+        public static extern ISP_ErrCode ISP_AiDenoiseWithModel(
             IntPtr ctx,
             ref ISP_Mat raw,
-            out ISP_Mat out_bgr32,
             string modelPath);
 
         // 計算 CCM 矩陣：
@@ -292,6 +289,7 @@ namespace ISP_CSharp
     {
         private IntPtr ctx;
         private bool disposed = false;
+        private string currentModelPath = null;
 
         // 建構子
         public ISP_Processor()
@@ -419,17 +417,13 @@ namespace ISP_CSharp
         public ISP_ErrCode BlackAndWhiteLevelCorrection(
             ref ISP_Mat raw,
             float black_level,
-            float white_level,
-            float Target_P50, 
-            bool doDigitalGain = true)
+            float white_level)
         {
             return ISP_NativeMethods.ISP_BlackAndWhiteLevelCorrection(
                 ctx,
                 ref raw,
                 black_level,
-                white_level,
-                Target_P50,
-                doDigitalGain);
+                white_level);
         }
 
         /// <summary>
@@ -457,39 +451,52 @@ namespace ISP_CSharp
         /// <summary>
         /// 設定 AI Demosaic 模型（若 DLL 支援）
         /// </summary>
-        public ISP_ErrCode SetAiDemosaicModel(string modelPath)
+        public ISP_ErrCode SetAiDenoiseModel(string modelPath)
         {
-            return ISP_NativeMethods.ISP_SetAiDemosaicModel(ctx, modelPath);
+            return ISP_NativeMethods.ISP_SetAiDenoiseModel(ctx, modelPath);
         }
 
         /// <summary>
         /// AI Demosaic（使用已設定模型）
         /// </summary>
-        public ISP_ErrCode AiDemosaic(ref ISP_Mat raw, out ISP_Mat out_bgr32)
+        public ISP_ErrCode AiDenoise(ref ISP_Mat raw)
         {
-            return ISP_NativeMethods.ISP_AiDemosaic(ctx, ref raw, out out_bgr32);
+            return ISP_NativeMethods.ISP_AiDenoise(ctx, ref raw);
         }
 
         /// <summary>
         /// AI Demosaic（嘗試直接帶 modelPath 的導出，若不可用 fallback 為先設定模型再呼叫）
         /// </summary>
-        public ISP_ErrCode AiDemosaic(ref ISP_Mat raw, out ISP_Mat out_bgr32, string modelPath)
+        public ISP_ErrCode AiDenoise(ref ISP_Mat raw, string modelPath)
         {
             // 優先嘗試直接帶 modelPath 的導出
             try
             {
-                return ISP_NativeMethods.ISP_AiDemosaicWithModel(ctx, ref raw, out out_bgr32, modelPath);
+                ISP_ErrCode ec;
+                if (currentModelPath != modelPath)
+                {
+                    ec = ISP_NativeMethods.ISP_AiDenoiseWithModel(ctx, ref raw, modelPath);
+
+                    if (ec == ISP_ErrCode.Ok)
+                    {
+                        currentModelPath = modelPath;
+                    }
+                }
+                else
+                {
+                    ec = ISP_NativeMethods.ISP_AiDenoise(ctx, ref raw);
+                }
+                return ec;
             }
             catch (EntryPointNotFoundException)
             {
-                // 若沒有該導出，再改用先設定模型再呼叫 ISP_AiDemosaic
-                ISP_ErrCode setEc = ISP_NativeMethods.ISP_SetAiDemosaicModel(ctx, modelPath);
+                // 若沒有該導出，再改用先設定模型再呼叫 ISP_AiDenoise
+                ISP_ErrCode setEc = ISP_NativeMethods.ISP_SetAiDenoiseModel(ctx, modelPath);
                 if (setEc != ISP_ErrCode.Ok)
                 {
-                    out_bgr32 = new ISP_Mat();
                     return setEc;
                 }
-                return ISP_NativeMethods.ISP_AiDemosaic(ctx, ref raw, out out_bgr32);
+                return ISP_NativeMethods.ISP_AiDenoise(ctx, ref raw);
             }
         }
 

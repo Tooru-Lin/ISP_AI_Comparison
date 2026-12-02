@@ -268,8 +268,8 @@ ISP::ErrCode ISP::blackAndWhiteLevelCorrection(cv::Mat& raw, float black_level, 
         raw = (raw - black_level) / (white_level - black_level);
 
         // 3. clip 到 0~1 範圍
-        cv::threshold(raw, raw, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
-        cv::threshold(raw, raw, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
+        //cv::threshold(raw, raw, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
+        //cv::threshold(raw, raw, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
         return ErrCode::Ok;
     }
@@ -585,8 +585,8 @@ ISP::ErrCode ISP::applyAWBGain(cv::Mat& raw32, int height, int width, double gai
         }
 
         // 4. clip 到 0~1 範圍
-        cv::threshold(raw32, raw32, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
-        cv::threshold(raw32, raw32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
+        //cv::threshold(raw32, raw32, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
+        //cv::threshold(raw32, raw32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
         return ErrCode::Ok;
     }
@@ -674,7 +674,9 @@ ISP::ErrCode ISP::Denoise_Bilateral(cv::Mat& raw, float sigmaColor, float sigmaS
                 }
             }
         }
-
+        //cv::threshold(raw, raw, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
+        //cv::threshold(raw, raw, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
+            
         return ISP::ErrCode::Ok;
     }
     catch (const std::exception& ex) {
@@ -726,10 +728,10 @@ ISP::ErrCode ISP::demosaic(const cv::Mat& rawIn, cv::Mat& out_bgr32) {
         }
 
         // 2. clip <0 (防止負值)
-        cv::threshold(raw32, raw32, 0.0, 0.0, cv::THRESH_TOZERO);
+        //cv::threshold(raw32, raw32, 0.0, 0.0, cv::THRESH_TOZERO);
 
         // 3. clip >1 (防止過大)
-        cv::threshold(raw32, raw32, 1.0, 1.0, cv::THRESH_TRUNC);
+        //cv::threshold(raw32, raw32, 1.0, 1.0, cv::THRESH_TRUNC);
 
         // 4. 先轉成 CV_16U 避免 cvtColor float crash
         cv::Mat raw16;
@@ -748,8 +750,8 @@ ISP::ErrCode ISP::demosaic(const cv::Mat& rawIn, cv::Mat& out_bgr32) {
         bgr16.convertTo(bgr32, CV_32F, 1.0 / 65535.0);
 
         // 7. clip 到 0~1 範圍 (確保輸出數值正常)
-        cv::threshold(bgr32, bgr32, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
-        cv::threshold(bgr32, bgr32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
+        //cv::threshold(bgr32, bgr32, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
+        //cv::threshold(bgr32, bgr32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
         out_bgr32 = bgr32;
         return ErrCode::Ok;
@@ -766,7 +768,7 @@ ISP::ErrCode ISP::demosaic(const cv::Mat& rawIn, cv::Mat& out_bgr32) {
 
 
 // 設定 / 載入 ONNX 模型
-ISP::ErrCode ISP::setAiDemosaicModel(const char* modelPath)
+ISP::ErrCode ISP::setAiDenoiseModel(const char* modelPath)
 {
     try {
 
@@ -838,38 +840,37 @@ ISP::ErrCode ISP::setAiDemosaicModel(const char* modelPath)
 }
 
 // 用指定 modelPath 直接推論（單次）
-ISP::ErrCode ISP::aiDemosaicWithModel(cv::Mat& raw, cv::Mat& bgr32, const char* modelPath)
+ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
 {
     try {
         // 1. 載入模型（若失敗會回傳錯誤）
-        ErrCode ec = setAiDemosaicModel(modelPath);
+        ErrCode ec = setAiDenoiseModel(modelPath);
         if (ec != ErrCode::Ok) return ec;
 
-        // 2. 執行 demosaic
-        applyToneMapping(raw, 1.8);
-        aiDemosaic(raw, bgr32);
-        
-        return ErrCode::Ok;
+        // 2. 執行 denoise
+        return aiDenoise(raw);
     }
     catch (const std::exception& ex) {
-        std::cerr << "Exception in aiDemosaicWithModel: " << ex.what() << std::endl;
+        std::cerr << "Exception in aiDenoiseWithModel: " << ex.what() << std::endl;
         return ErrCode::Exception;
     }
     catch (...) {
-        std::cerr << "Unknown exception in aiDemosaicWithModel" << std::endl;
+        std::cerr << "Unknown exception in aiDenoiseWithModel" << std::endl;
         return ErrCode::Unknown;
     }
 }
 
 // 使用已載入模型進行推論
-ISP::ErrCode ISP::aiDemosaic(cv::Mat& raw, cv::Mat& out_bgr32)
+ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
 {
     try {
         if (raw.empty()) return ErrCode::EmptyImage;
         if (!ort_session) {
-            std::cerr << "aiDemosaic: ONNX Session not initialized! Please call setAiDemosaicModel first." << std::endl;
+            std::cerr << "aiDenoise: ONNX Session not initialized! Please call setAiDenoiseModel first." << std::endl;
             return ErrCode::InvalidInput;
         }
+
+        applyToneMapping(raw, 1.8f);
 
         // 確保 raw 為 single-channel 或多通道 float (0..1)
         cv::Mat inputMat;
@@ -886,7 +887,7 @@ ISP::ErrCode ISP::aiDemosaic(cv::Mat& raw, cv::Mat& out_bgr32)
             return ErrCode::InvalidInput;
         }
 
-        std::cerr << "aiDemosaic: inputMat size = " << inputMat.cols << "x" << inputMat.rows
+        std::cerr << "aiDenoise: inputMat size = " << inputMat.cols << "x" << inputMat.rows
             << ", channels = " << inputMat.channels() << ", type = " << inputMat.type() << std::endl;
 
         // 若輸入為 single-channel (Bayer Raw)，拆成 4 通道 (H/2, W/2, 4)
@@ -896,7 +897,7 @@ ISP::ErrCode ISP::aiDemosaic(cv::Mat& raw, cv::Mat& out_bgr32)
             int W = inputMat.cols;
 
             if ((H % 2) != 0 || (W % 2) != 0) {
-                std::cerr << "aiDemosaic: Bayer raw dimensions must be even. H=" << H << " W=" << W << std::endl;
+                std::cerr << "aiDenoise: Bayer raw dimensions must be even. H=" << H << " W=" << W << std::endl;
                 return ErrCode::InvalidInput;
             }
 
@@ -923,24 +924,24 @@ ISP::ErrCode ISP::aiDemosaic(cv::Mat& raw, cv::Mat& out_bgr32)
                 }
             }
 
-            // Clip 到 0..1
-            cv::threshold(chR, chR, 0.0, 0.0, cv::THRESH_TOZERO);
-            cv::threshold(chR, chR, 1.0, 1.0, cv::THRESH_TRUNC);
+            //// Clip 到 0..1
+            //cv::threshold(chR, chR, 0.0, 0.0, cv::THRESH_TOZERO);
+            //cv::threshold(chR, chR, 1.0, 1.0, cv::THRESH_TRUNC);
 
-            cv::threshold(chG1, chG1, 0.0, 0.0, cv::THRESH_TOZERO);
-            cv::threshold(chG1, chG1, 1.0, 1.0, cv::THRESH_TRUNC);
+            //cv::threshold(chG1, chG1, 0.0, 0.0, cv::THRESH_TOZERO);
+            //cv::threshold(chG1, chG1, 1.0, 1.0, cv::THRESH_TRUNC);
 
-            cv::threshold(chG2, chG2, 0.0, 0.0, cv::THRESH_TOZERO);
-            cv::threshold(chG2, chG2, 1.0, 1.0, cv::THRESH_TRUNC);
+            //cv::threshold(chG2, chG2, 0.0, 0.0, cv::THRESH_TOZERO);
+            //cv::threshold(chG2, chG2, 1.0, 1.0, cv::THRESH_TRUNC);
 
-            cv::threshold(chB, chB, 0.0, 0.0, cv::THRESH_TOZERO);
-            cv::threshold(chB, chB, 1.0, 1.0, cv::THRESH_TRUNC);
+            //cv::threshold(chB, chB, 0.0, 0.0, cv::THRESH_TOZERO);
+            //cv::threshold(chB, chB, 1.0, 1.0, cv::THRESH_TRUNC);
 
             std::vector<cv::Mat> raw4ch_vec = { chR, chG1, chG2, chB };
             cv::Mat raw4ch;
             cv::merge(raw4ch_vec, raw4ch); // (H/2, W/2, 4)
 
-            std::cerr << "aiDemosaic: assembled raw4ch size = " << raw4ch.cols << "x" << raw4ch.rows
+            std::cerr << "aiDenoise: assembled raw4ch size = " << raw4ch.cols << "x" << raw4ch.rows
                 << ", channels = " << raw4ch.channels() << std::endl;
 
             modelInput = raw4ch;
@@ -992,12 +993,12 @@ ISP::ErrCode ISP::aiDemosaic(cv::Mat& raw, cv::Mat& out_bgr32)
         }
         catch (const Ort::Exception& e) {
             std::cerr << "ONNX Runtime inference failed: " << e.what() << std::endl;
-            return ErrCode::DemosaicFailed;
+            return ErrCode::DenoiseFailed;
         }
 
         if (outputTensors.empty() || !outputTensors[0].IsTensor()) {
             std::cerr << "Invalid output tensor from ONNX Runtime" << std::endl;
-            return ErrCode::DemosaicFailed;
+            return ErrCode::DenoiseFailed;
         }
 
         // =========================================================================
@@ -1008,7 +1009,7 @@ ISP::ErrCode ISP::aiDemosaic(cv::Mat& raw, cv::Mat& out_bgr32)
 
         if (outDims.size() != 4) {
             std::cerr << "Unexpected output dimensions from model: " << outDims.size() << std::endl;
-            return ErrCode::DemosaicFailed;
+            return ErrCode::DenoiseFailed;
         }
 
         int outN = static_cast<int>(outDims[0]);
@@ -1016,9 +1017,9 @@ ISP::ErrCode ISP::aiDemosaic(cv::Mat& raw, cv::Mat& out_bgr32)
         int outH = static_cast<int>(outDims[2]);
         int outW = static_cast<int>(outDims[3]);
 
-        if (outN < 1 || (outC != 3 && outC != 1)) {
+        if (outN < 1 || (outC != 4 && outC != 1)) {
             std::cerr << "Model output channels not 1 or 3: " << outC << std::endl;
-            return ErrCode::DemosaicFailed;
+            return ErrCode::DenoiseFailed;
         }
 
         // 取得輸出 float 陣列指標
@@ -1033,32 +1034,68 @@ ISP::ErrCode ISP::aiDemosaic(cv::Mat& raw, cv::Mat& out_bgr32)
             outChannels.push_back(ch.clone());
         }
 
-        cv::Mat merged;
-        if (outC == 1) {
-            // 單通道 -> 複製成 3 通道灰階
-            cv::Mat gray = outChannels[0];
-            cv::cvtColor(gray, merged, cv::COLOR_GRAY2BGR);
+
+        // 1. 確保分離或取得 4 個通道的 Mat (假設順序為 R, G1, G2, B)
+        cv::Mat chR = outChannels[0];
+        cv::Mat chG1 = outChannels[1];
+        cv::Mat chG2 = outChannels[2];
+        cv::Mat chB = outChannels[3];
+
+        int h2 = chR.rows;
+        int w2 = chR.cols;
+
+        // 2. 建立目標完整 Bayer 影像 (高度與寬度加倍)
+        //cv::Mat raw(h2 * 2, w2 * 2, CV_32F);
+
+        // 3. 將 4 個通道填回對應的 Bayer 網格位置
+        for (int y = 0; y < h2; ++y) {
+            float* row0 = raw.ptr<float>(y * 2);
+            float* row1 = raw.ptr<float>(y * 2 + 1);
+
+            const float* pR = chR.ptr<float>(y);
+            const float* pG1 = chG1.ptr<float>(y);
+            const float* pG2 = chG2.ptr<float>(y);
+            const float* pB = chB.ptr<float>(y);
+
+            for (int x = 0; x < w2; ++x) {
+                row0[x * 2] = pR[x];   // (0,0) R
+                row0[x * 2 + 1] = pG1[x];  // (0,1) G1
+                row1[x * 2] = pG2[x];  // (1,0) G2
+                row1[x * 2 + 1] = pB[x];   // (1,1) B
+            }
         }
-        else {
-            // 3 通道：假設輸出為 RGB，合成後轉為 BGR
-            cv::Mat m;
-            cv::merge(outChannels, m);
-            cv::cvtColor(m, merged, cv::COLOR_RGB2BGR);
-        }
+
+        //cv::Mat merged;
+        //if (outC == 1) {
+        //    // 單通道 -> 複製成 3 通道灰階
+        //    cv::Mat gray = outChannels[0];
+        //    cv::cvtColor(gray, merged, cv::COLOR_GRAY2BGR);
+        //}
+        //else {
+        //    // 3 通道：假設輸出為 RGB，合成後轉為 BGR
+        //    cv::Mat m;
+        //    cv::merge(outChannels, m);
+        //    cv::cvtColor(m, merged, cv::COLOR_RGB2BGR);
+        //}
 
         // Clip 確保輸出範疇在 0..1
-        cv::threshold(merged, merged, 0.0, 0.0, cv::THRESH_TOZERO);
-        cv::threshold(merged, merged, 1.0, 1.0, cv::THRESH_TRUNC);
+        //cv::threshold(merged, merged, 0.0, 0.0, cv::THRESH_TOZERO);
+        //cv::threshold(merged, merged, 1.0, 1.0, cv::THRESH_TRUNC);
 
-        out_bgr32 = merged;
+        //outChannels = merged;
+        applyToneMapping(raw, 1.0f / 1.8f);
+
+        //cv::threshold(raw, raw, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
+        //cv::threshold(raw, raw, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
+
         return ErrCode::Ok;
     }
     catch (const std::exception& ex) {
-        std::cerr << "Exception in aiDemosaic: " << ex.what() << std::endl;
+        std::cerr << "Exception in aiDenoise: " << ex.what() << std::endl;
         return ErrCode::Exception;
     }
     catch (...) {
-        std::cerr << "Unknown exception in aiDemosaic" << std::endl;
+        std::cerr << "Unknown exception in aiDenoise" << std::endl;
         return ErrCode::Unknown;
     }
 }
@@ -1112,8 +1149,8 @@ ISP::ErrCode ISP::colorCorrection(const cv::Mat& img, const cv::Mat& ccm, cv::Ma
         cv::cvtColor(tmp, tmp, cv::COLOR_RGB2BGR);
 
         // 4. clip 到 0~1 (防止溢位)
-        cv::threshold(tmp, tmp, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
-        cv::threshold(tmp, tmp, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
+        //cv::threshold(tmp, tmp, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
+        //cv::threshold(tmp, tmp, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
         out = tmp;
         return ErrCode::Ok;
@@ -1246,7 +1283,7 @@ ISP::ErrCode ISP::normalizeExposureByP50_RGGB(cv::Mat& img_float, float Target_P
         img_float = img_float * gain;
 
         // 最終邊界安全裁切 [0.0, 1.0]
-        cv::threshold(img_float, img_float, 0.0, 0.0, cv::THRESH_TOZERO);
+        //cv::threshold(img_float, img_float, 0.0, 0.0, cv::THRESH_TOZERO);
 
         return ErrCode::Ok;
     }
@@ -1420,11 +1457,11 @@ ISP::ErrCode ISP::showPreview(const cv::Mat& img, const std::string& title, doub
             if (autoContrast) {
                 cv::Mat tmp = img.clone();
 
-                // 計算 1% 到 99% 的範圍用於對比度調整
-                double minVal, maxVal;
-                CalLowHigh(tmp, minVal, maxVal);
+                //// 計算 1% 到 99% 的範圍用於對比度調整
+                //double minVal, maxVal;
+                //CalLowHigh(tmp, minVal, maxVal);
 
-                tmp = (tmp - minVal) / (maxVal - minVal);  // 正規化到 0~1
+                //tmp = (tmp - minVal) / (maxVal - minVal);  // 正規化到 0~1
                 tmp.convertTo(preview8, CV_8U, 255.0);
             }
             else {

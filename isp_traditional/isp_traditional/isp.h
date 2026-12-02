@@ -16,6 +16,7 @@ public:
         UnpackFailed,
         EmptyImage,
         InvalidInput,
+        DenoiseFailed,
         DemosaicFailed,
         ColorCorrectionFailed,
         ToneMappingFailed,
@@ -27,7 +28,7 @@ public:
 
     // Enum 定義
     enum class AWB_Method { Default = 1, GrayWorld = 2, WhitePoint = 3 };
-    enum class Demosaic_Method { Default = 1, AI = 2 };
+    enum class Denoise_Method { Default = 1, AI = 2 };
 
     // Constructor
     ISP() {
@@ -43,7 +44,7 @@ public:
 
         // ----------------- Enum 參數 map -----------------
         enumAWB_params["AWB_Method"] = AWB_Method::Default;       // 預設 AWB 方法
-        enumDemosaic_params["Demosaic_Method"] = Demosaic_Method::AI; // 預設 demosaic 方法
+        enumDenoise_params["Denoise_Method"] = Denoise_Method::AI; // 預設 denoise 方法
     }
 
     // ----------------- Bool 參數操作 -----------------
@@ -61,10 +62,10 @@ public:
 
     // ----------------- Enum 參數操作 -----------------
     void setParamAWB(AWB_Method value) { enumAWB_params["AWB_Method"] = value; }
-    void setParamDemosaic(Demosaic_Method value) { enumDemosaic_params["Demosaic_Method"] = value; }
+    void setParamDenoise(Denoise_Method value) { enumDenoise_params["Denoise_Method"] = value; }
 
     AWB_Method getParamAWB() const { return enumAWB_params.at("AWB_Method"); }
-    Demosaic_Method getParamDemosaic() const { return enumDemosaic_params.at("Demosaic_Method"); }
+    Denoise_Method getParamDenoise() const { return enumDenoise_params.at("Denoise_Method"); }
 
     // ----------------- 影像處理函數 -----------------
     // 從 RAW 檔案加載影像
@@ -115,10 +116,10 @@ public:
     ErrCode showPreview(const cv::Mat& img, const std::string& title, double scale = 1.0, bool autoContrast = true);
 
     // ISP_native_api.h
-    ErrCode setAiDemosaicModel(const char* modelPath);
-    ErrCode aiDemosaicWithModel(cv::Mat& raw, cv::Mat& out_bgr32, const char* modelPath);
+    ErrCode setAiDenoiseModel(const char* modelPath);
+    ErrCode aiDenoiseWithModel(cv::Mat& raw, const char* modelPath);
     // 若想先設定再呼叫：
-    ErrCode aiDemosaic(cv::Mat& raw, cv::Mat& out_bgr32);
+    ErrCode aiDenoise(cv::Mat& raw);
 
 private:
     int ImgCount = 1;
@@ -128,7 +129,7 @@ private:
 
     // ----------------- Enum 參數 -----------------
     std::unordered_map<std::string, AWB_Method> enumAWB_params;
-    std::unordered_map<std::string, Demosaic_Method> enumDemosaic_params;
+    std::unordered_map<std::string, Denoise_Method> enumDenoise_params;
 
     // ============================
     // AI Demosaic

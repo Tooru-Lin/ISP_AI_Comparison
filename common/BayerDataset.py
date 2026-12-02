@@ -53,7 +53,7 @@ class BayerDataset(Dataset):
         return len(self.pairs)
 
     @staticmethod
-    def process_raw(raw_path, black=512, white=16383):
+    def readRaw(raw_path):
         """讀 RAW、黑白電平 normalize、AWB 增益、並使用 C++ 同步的專屬 CCM"""
         try:
             with rawpy.imread(raw_path) as raw:
@@ -79,10 +79,16 @@ class BayerDataset(Dataset):
             dtype=np.float32,
         )
 
+        return raw_image, cam_mul, ccm
+
+    
+    def preProcess(raw_image, black=512, white=16383, cam_mul=[1976, 1024, 2316, 1024]):
+
         # 3. 黑白電平 normalize
         raw32 = (raw_image - black) / (white - black)
-        raw32 = np.clip(raw32, 0.0, None)
-
+        # raw32 = np.clip(raw32, 0.0, None)
+        raw32 = np.maximum(raw32, 1e-5)
+        
         # 4. AWB 增益防禦與正規化 (以綠色 G 作為基準 1.0)
         if (
             not cam_mul
@@ -122,8 +128,9 @@ class BayerDataset(Dataset):
         # 7. 合成 4 通道影像 (H/2, W/2, 4)
         raw4ch = np.stack([ch_R, ch_G1, ch_G2, ch_B], axis=-1)
 
-        return raw4ch, ccm
-    
+        return raw4ch
+
+
     # def process_raw(raw_path, black=512, white=16383):
     #     """讀 RAW、黑白電平 normalize、AWB、clip"""
     #     with rawpy.imread(raw_path) as raw:
@@ -231,8 +238,7 @@ class BayerDataset(Dataset):
 #     lines = f.readlines()
 
 
-# black=512
-# white=16383
+
 # crop_size=256
 # num_crops=10
 # crop_h = crop_w = crop_size
@@ -255,8 +261,15 @@ class BayerDataset(Dataset):
 #     pair_tag = f"{short_unique_name}_to_{long_unique_name}"
 
 #     # 讀取 RAW 並做前處理
-#     short_img, _ = BayerDataset.process_raw(short_path, black=512, white=16383)
-#     H_half, W_half, C = short_img.shape
+#     raw_short, cam_mul_short, ccm_short = BayerDataset.readRaw(short_path)
+#     raw_long, cam_mul_long, ccm_long = BayerDataset.readRaw(long_path)
+
+    
+#     raw4ch_short = BayerDataset.preProcess(raw_short, black=512, white=16383, cam_mul=cam_mul_long)
+#     raw4ch_long = BayerDataset.preProcess(raw_long, black=512, white=16383, cam_mul=cam_mul_long)
+
+
+#     H_half, W_half, C = raw4ch_short.shape
 
 #     # ==========================================
 #     # 💡 長曝光 (Long) 的完整 ISP 終端管線 (GT 製作)
@@ -274,48 +287,47 @@ class BayerDataset(Dataset):
 
 
 #     # 1. 直接用原本的 process_raw 讀取長曝光 (GT 不需要乘放大 ratio，故 ratio=1.0)
-#     long_raw4ch, ccm = BayerDataset.process_raw(long_path, black=512, white=16383)
 
-#     if long_raw4ch is None:
-#         continue  # 防呆跳過錯誤檔案
+#     # if long_raw4ch is None:
+#     #     continue  # 防呆跳過錯誤檔案
 
-#     # 2. 將 4 通道 (H/2, W/2, 4) 重新交錯組合回滿解析度的 2D Bayer 陣列 (H, W)
-#     # 這樣就直接帶有已經乘好的 AWB 增益了！
-#     h_half, w_half, _ = long_raw4ch.shape
-#     H, W = h_half * 2, w_half * 2
+#     # # 2. 將 4 通道 (H/2, W/2, 4) 重新交錯組合回滿解析度的 2D Bayer 陣列 (H, W)
+#     # # 這樣就直接帶有已經乘好的 AWB 增益了！
+#     # h_half, w_half, _ = long_raw4ch.shape
+#     # H, W = h_half * 2, w_half * 2
 
-#     raw_full_wb = np.zeros((H, W), dtype=np.float32)
-#     raw_full_wb[0:H:2, 0:W:2] = long_raw4ch[:, :, 0]  # R
-#     raw_full_wb[0:H:2, 1:W:2] = long_raw4ch[:, :, 1]  # G1
-#     raw_full_wb[1:H:2, 0:W:2] = long_raw4ch[:, :, 2]  # G2
-#     raw_full_wb[1:H:2, 1:W:2] = long_raw4ch[:, :, 3]  # B
+#     # raw_full_wb = np.zeros((H, W), dtype=np.float32)
+#     # raw_full_wb[0:H:2, 0:W:2] = long_raw4ch[:, :, 0]  # R
+#     # raw_full_wb[0:H:2, 1:W:2] = long_raw4ch[:, :, 1]  # G1
+#     # raw_full_wb[1:H:2, 0:W:2] = long_raw4ch[:, :, 2]  # G2
+#     # raw_full_wb[1:H:2, 1:W:2] = long_raw4ch[:, :, 3]  # B
 
-#     # 3. 轉 16-bit 進行 Demosaic (對應你 C++ 的 demosaic)
-#     raw_16u = (np.clip(raw_full_wb, 0.0, 1.0) * 65535.0).astype(np.uint16)
-#     bgr16u = cv2.cvtColor(raw_16u, cv2.COLOR_BayerRG2RGB)  # 輸出其實是 BGR
-#     bgr_linear = bgr16u.astype(np.float32) / 65535.0
+#     # # 3. 轉 16-bit 進行 Demosaic (對應你 C++ 的 demosaic)
+#     # raw_16u = (np.clip(raw_full_wb, 0.0, 1.0) * 65535.0).astype(np.uint16)
+#     # bgr16u = cv2.cvtColor(raw_16u, cv2.COLOR_BayerRG2RGB)  # 輸出其實是 BGR
+#     # bgr_linear = bgr16u.astype(np.float32) / 65535.0
 
-#     # 4. 直接套用 process_raw 回傳的專屬 ccm (對應你 C++ 的 colorCorrection)
-#     rgb_linear = cv2.cvtColor(bgr_linear, cv2.COLOR_BGR2RGB)
-#     rgb_ccm = cv2.transform(rgb_linear, ccm)
-#     rgb_ccm = np.maximum(rgb_ccm, 0.0)  # 只防護負數，不限制上限
+#     # # 4. 直接套用 process_raw 回傳的專屬 ccm (對應你 C++ 的 colorCorrection)
+#     # rgb_linear = cv2.cvtColor(bgr_linear, cv2.COLOR_BGR2RGB)
+#     # rgb_ccm = cv2.transform(rgb_linear, ccm)
+#     # rgb_ccm = np.maximum(rgb_ccm, 0.0)  # 只防護負數，不限制上限
 
-#     # bgr_ccm = cv2.cvtColor(rgb_ccm, cv2.COLOR_RGB2BGR)
-#     # cv2.imshow("BGR CCM", bgr_ccm)
-#     # cv2.waitKey(0)
-#     # cv2.destroyAllWindows()
+#     # # bgr_ccm = cv2.cvtColor(rgb_ccm, cv2.COLOR_RGB2BGR)
+#     # # cv2.imshow("BGR CCM", bgr_ccm)
+#     # # cv2.waitKey(0)
+#     # # cv2.destroyAllWindows()
 
 
-#     # 5. 套用 Gamma (1.8) 與 Sharpening (0.5)
-#     gamma = 1.8
-#     rgb_gamma = np.power(np.maximum(rgb_ccm, 0.0), 1.0 / gamma)
+#     # # 5. 套用 Gamma (1.8) 與 Sharpening (0.5)
+#     # gamma = 1.8
+#     # rgb_gamma = np.power(np.maximum(rgb_ccm, 0.0), 1.0 / gamma)
 
-#     sharpening_level = 0.5
-#     blurred = cv2.GaussianBlur(rgb_gamma, (0, 0), 3)
-#     long_full = cv2.addWeighted(
-#         rgb_gamma, 1 + sharpening_level, blurred, -sharpening_level, 0
-#     )
-#     long_full = np.clip(long_full, 0.0, 1.0)
+#     # sharpening_level = 0.5
+#     # blurred = cv2.GaussianBlur(rgb_gamma, (0, 0), 3)
+#     # long_full = cv2.addWeighted(
+#     #     rgb_gamma, 1 + sharpening_level, blurred, -sharpening_level, 0
+#     # )
+#     # long_full = np.clip(long_full, 0.0, 1.0)
 
 
 #     # show_image(short_img)
@@ -340,31 +352,32 @@ class BayerDataset(Dataset):
 #         x = (x // 2) * 2
         
 #         # 同步裁切短曝光 (輸入維持原本的 4 通道 Bayer 或線性 RAW)
-#         short_crop = short_img[y : y + crop_h, x : x + crop_w, :]
+#         short_crop = raw4ch_short[y : y + crop_h, x : x + crop_w, :]
 #         crops_short.append(short_crop)
 
         
 #         # ... 座標計算與裁切 ...
-#         y_full = y * 2
-#         x_full = x * 2
-#         full_crop_size = crop_h * 2  # 長曝光是短曝光的兩倍解析度
+#         # y_full = y * 2
+#         # x_full = x * 2
+#         # full_crop_size = crop_h * 2  # 長曝光是短曝光的兩倍解析度
 
-#         long_crop = long_full[
-#             y_full : y_full + full_crop_size, x_full : x_full + full_crop_size, :
-#         ]
+#         # long_crop = long_full[
+#         #     y_full : y_full + full_crop_size, x_full : x_full + full_crop_size, :
+#         # ]
+#         long_crop = raw4ch_long[y : y + crop_h, x : x + crop_w, :]
 
-#         sharpening_level = 0.3
-#         blurred = cv2.GaussianBlur(long_crop, (0, 0), 3)
-#         long_rgb = cv2.addWeighted(
-#             long_crop, 1 + sharpening_level, blurred, -sharpening_level, 0
-#         )
-#         long_rgb = np.clip(long_rgb, 0.0, 1.0)
+#         # sharpening_level = 0.3
+#         # blurred = cv2.GaussianBlur(long_crop, (0, 0), 3)
+#         # long_rgb = cv2.addWeighted(
+#         #     long_crop, 1 + sharpening_level, blurred, -sharpening_level, 0
+#         # )
+#         # long_rgb = np.clip(long_rgb, 0.0, 1.0)
 
 #         # 💡 關鍵：將 512 x 512 高品質縮小回 256 x 256，完美對齊 U-Net 輸出維度！
 #         # long_rgb_resized = cv2.resize(
 #         #     long_rgb, (crop_w, crop_h), interpolation=cv2.INTER_AREA
 #         # )
-#         crops_long.append(long_rgb)
+#         crops_long.append(long_crop)
 
 
 #         # 2. 獨立存檔
