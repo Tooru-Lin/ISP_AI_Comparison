@@ -31,6 +31,7 @@ import re
 from GammaSpaceISPGLoss import AdvancedISPGLoss
 from GaussianBlur2dLoss import ISPRobustLossWithEdge
 from ISPDataReader import ISPDataReader
+from CharbonnierLoss import RawBayerHybridLoss
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 ssim = StructuralSimilarityIndexMeasure(data_range=1.0).to(device)
@@ -85,8 +86,8 @@ def main():
     train_dataset   = PreprocessedCropDataset("./data/raw/Sony/Sony_train_list.txt", "./data/raw/Sony/Train_Crops", mmap_mode="r")
     val_dataset = PreprocessedCropDataset("./data/raw/Sony/Sony_val_list.txt", "./data/raw/Sony/Val_Crops", mmap_mode="r")
 
-    train_loader = DataLoader(train_dataset, batch_size=10, shuffle=True, num_workers=6, pin_memory=False, persistent_workers=True)
-    val_loader = DataLoader(val_dataset, batch_size=10, shuffle=False, num_workers=6, pin_memory=False, persistent_workers=True)
+    train_loader = DataLoader(train_dataset, batch_size=8, shuffle=True, num_workers=6, pin_memory=False, persistent_workers=True)
+    val_loader = DataLoader(val_dataset, batch_size=8, shuffle=False, num_workers=6, pin_memory=False, persistent_workers=True)
 
     # 使用 GPU (如果可用)
     print(f"Using device: {device}")
@@ -109,7 +110,7 @@ def main():
 
     # 初始化 AMP Scaler
     scaler = torch.cuda.amp.GradScaler()
-    criterion = ISPRobustLossWithEdge().to(device)
+    criterion = RawBayerHybridLoss().to(device)
 
     # 建立 checkpoints 目錄
     os.makedirs("checkpoints", exist_ok=True)
@@ -162,18 +163,20 @@ def main():
 
             # 4. 僅保留下限防護，不設上限截斷，讓物理高光完整保留
             short_scaled = short_b * ratio_b
-            short_scaled = torch.clamp(short_scaled, min=1e-6)
+            short_scaled = torch.clamp(short_scaled, min=1e-5)
+            long_b = torch.clamp(long_b, min=1e-5)
+            
 
             # 5. 透過開根號（類似 1/1.8 Gamma 壓縮），將大動態範圍平滑壓回 0~1 供 U-Net/Sigmoid 使用
             # 這樣既不會像 clamp 那樣死白切斷，又能讓輸入與輸出的尺度完美對齊！
-            short_scaled_gamma = torch.pow(short_scaled, 1.0 / 1.8)
-            long_b_gamma = torch.pow(long_b, 1.0 / 1.8)
+            short_scaled_gamma = torch.pow(short_scaled, 1.0 / 2.2)
+            long_b_gamma = torch.pow(long_b, 1.0 / 2.2)
 
             optimizer.zero_grad()
 
             with torch.cuda.amp.autocast(): # 開啟 FP16 加速
                 out = model(short_scaled_gamma)
-                loss = criterion(out, long_b_gamma)
+                loss, loss_dict = criterion(out, long_b_gamma)
             
             scaler.scale(loss).backward()   # 💡 scaler 放大梯度並反向傳播
             scaler.step(optimizer)          # 💡 scaler 檢查梯度沒問題後更新權重
@@ -235,21 +238,21 @@ def main():
 
                 # 4. 關鍵：用 Ratio 對齊 short 數值量級（物理強弱校正）
                 short_scaled_val = short_b_val * ratio_b_val
-                short_scaled_val = torch.clamp(short_scaled_val, min=1e-6)
-
+                short_scaled_val = torch.clamp(short_scaled_val, min=1e-5)
+                long_b_val = torch.clamp(long_b_val, min=1e-5)
                 
     
                 # 5. 透過開根號（類似 1/1.8 Gamma 壓縮），將大動態範圍平滑壓回 0~1 供 U-Net/Sigmoid 使用
                 # 這樣既不會像 clamp 那樣死白切斷，又能讓輸入與輸出的尺度完美對齊！
-                short_scaled_val_gamma = torch.pow(short_scaled_val, 1.0 / 1.8)
-                long_b_val_gamma = torch.pow(long_b_val, 1.0 / 1.8)
+                short_scaled_val_gamma = torch.pow(short_scaled_val, 1.0 / 2.2)
+                long_b_val_gamma = torch.pow(long_b_val, 1.0 / 2.2)
 
 
 
                 # 💡 2. 推論階段搭配 AMP/autocast 能減半 Val 階段的 VRAM 佔用
                 with torch.cuda.amp.autocast():
                     out_val = model(short_scaled_val_gamma)
-                    loss = criterion(out_val, long_b_val_gamma)
+                    loss, loss_dict = criterion(out_val, long_b_val_gamma)
 
                 # 💡 3. 確保使用 .item() 提取純純數值，避免殘留計算圖
                 val_loss += loss.item()

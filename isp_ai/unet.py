@@ -20,14 +20,10 @@ class UNet(nn.Module):
         self.enc4 = CIR(128, 256)
         self.bottom = CIR(256, 512)
 
-        self.up1 = nn.ConvTranspose2d(512, 256, 2, stride=2)
-        self.dec1 = CIR(512, 256)
-        self.up2 = nn.ConvTranspose2d(256, 128, 2, stride=2)
-        self.dec2 = CIR(256, 128)
-        self.up3 = nn.ConvTranspose2d(128, 64, 2, stride=2)
-        self.dec3 = CIR(128, 64)
-        self.up4 = nn.ConvTranspose2d(64, 32, 2, stride=2)
-        self.dec4 = CIR(64, 32)
+        self.dec1 = CIR(512 + 256, 256)
+        self.dec2 = CIR(256 + 128, 128)
+        self.dec3 = CIR(128 + 64, 64)
+        self.dec4 = CIR(64 + 32, 32)
 
         self.outc = nn.Conv2d(32, out_channels, 1)
         
@@ -40,11 +36,18 @@ class UNet(nn.Module):
         e4 = self.enc4(F.max_pool2d(e3, 2))
         b = self.bottom(F.max_pool2d(e4, 2))
 
-        d1 = self.dec1(torch.cat([self.up1(b), e4], dim=1))
-        d2 = self.dec2(torch.cat([self.up2(d1), e3], dim=1))
-        d3 = self.dec3(torch.cat([self.up3(d2), e2], dim=1))
-        d4 = self.dec4(torch.cat([self.up4(d3), e1], dim=1))
+        # 改用 F.interpolate (Bilinear) 放大，徹底消滅條紋與網格偽影
+        d1_up = F.interpolate(b, scale_factor=2, mode='bilinear', align_corners=False)
+        d1 = self.dec1(torch.cat([d1_up, e4], dim=1))
 
+        d2_up = F.interpolate(d1, scale_factor=2, mode='bilinear', align_corners=False)
+        d2 = self.dec2(torch.cat([d2_up, e3], dim=1))
+
+        d3_up = F.interpolate(d2, scale_factor=2, mode='bilinear', align_corners=False)
+        d3 = self.dec3(torch.cat([d3_up, e2], dim=1))
+
+        d4_up = F.interpolate(d3, scale_factor=2, mode='bilinear', align_corners=False)
+        d4 = self.dec4(torch.cat([d4_up, e1], dim=1))
         out = self.outc(d4)
         
         return torch.sigmoid(out)
