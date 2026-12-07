@@ -2,13 +2,18 @@ import numpy as np
 import onnxruntime as ort
 from onnxruntime.quantization import CalibrationDataReader, quantize_static, QuantType
 
-class ISPDataReader(CalibrationDataReader):
-    def __init__(self, calibration_data_list):
-        self.enum_data = iter(calibration_data_list)
+class RealISPDataReader(ort.quantization.CalibrationDataReader):
+    def __init__(self, dataloader_or_list):
+        self.data = dataloader_or_list
+        self.enum_data = iter(self.data)
 
     def get_next(self):
         try:
-            # 每次返回一個batch的dict，對應你的onnx input name
-            return {"input": next(self.enum_data)}
+            # 必須回傳字典格式：{"input_tensor_name": numpy_array}
+            batch = next(self.enum_data)
+            return {"input": batch}  # 請將 "input" 替換為你 ONNX 模型實際的輸入節點名稱
         except StopIteration:
             return None
+
+    def rewind(self):
+        self.enum_data = iter(self.data)

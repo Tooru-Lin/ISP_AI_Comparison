@@ -870,7 +870,7 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
             return ErrCode::InvalidInput;
         }
 
-        applyToneMapping(raw, 1.8f);
+        applyToneMapping(raw, 2.2f);
 
         // 確保 raw 為 single-channel 或多通道 float (0..1)
         cv::Mat inputMat;
@@ -1083,7 +1083,7 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
         //cv::threshold(merged, merged, 1.0, 1.0, cv::THRESH_TRUNC);
 
         //outChannels = merged;
-        applyToneMapping(raw, 1.0f / 1.8f);
+        applyToneMapping(raw, 1.0f / 2.2f);
 
         //cv::threshold(raw, raw, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
         //cv::threshold(raw, raw, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
@@ -1391,7 +1391,7 @@ ISP::ErrCode ISP::sharpening(cv::Mat& img, double Sharpening_Level) {
 
         // 1. 建立高斯模糊版本
         cv::Mat blurred;
-        cv::GaussianBlur(img, blurred, cv::Size(0, 0), 3);
+        cv::GaussianBlur(img, blurred, cv::Size(0, 0), 3.0);
 
         // 2. 計算差值並疊加 (Unsharp Mask)
         cv::addWeighted(img, 1 + Sharpening_Level, blurred, -Sharpening_Level, 0, img);

@@ -20,7 +20,7 @@ namespace ISP_Comparison
     public enum enumAutoWhiteBalance { None = 0, Default = 1, GrayWorld = 2, WhitePatch = 3 }
     public enum enumColorCorrection { None = 0, Default = 1 }
     public enum enumDenoise { None = 0, Bilateral = 1, Ai_RawModel = 2, Ai_OptimizedModel = 3, Ai_Fp16Model = 4, Ai_Int8Model = 5 }
-    public enum enumToneMapping { None = 0, Gamma1_8 = 1, Gamma2_2 = 2 }
+    public enum enumToneMapping { None = 0, Gamma2_2 = 1, Gamma1_8 = 2 }
     public enum enumDistortionCorrection { None = 0, Default = 1 }
     public enum enumSharpening { None = 0, UnsharpMask = 1 }
 

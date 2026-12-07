@@ -233,7 +233,7 @@ class BayerDataset(Dataset):
     
 
 
-# txt_path = "C:/Users/eevo1/OneDrive/Desktop/ISP_AI_Comparison/data/raw/Sony/Sony_val_list.txt"
+# txt_path = "C:/Users/eevo1/OneDrive/Desktop/ISP_AI_Comparison/data/raw/Sony/Sony_train_list.txt"
 # with open(txt_path, "r", encoding="utf-8") as f:
 #     lines = f.readlines()
 
@@ -250,7 +250,7 @@ class BayerDataset(Dataset):
 
 #     short_path = os.path.join("./data/raw/Sony", parts[0])
 #     long_path  = os.path.join("./data/raw/Sony", parts[1])
-#     output_dir = "C:/Users/eevo1/OneDrive/Desktop/ISP_AI_Comparison/data/raw/Sony/Val_Crops"
+#     output_dir = "C:/Users/eevo1/OneDrive/Desktop/ISP_AI_Comparison/data/raw/Sony/Train_Crops"
 
 #     # 1. 取得專屬於這個短曝光的唯一檔名（保留快門時間，例如 00001_00_0.04s）
 #     short_unique_name = os.path.splitext(os.path.basename(short_path))[0]

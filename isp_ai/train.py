@@ -30,50 +30,12 @@ from onnxconverter_common import float16
 import re
 from GammaSpaceISPGLoss import AdvancedISPGLoss
 from GaussianBlur2dLoss import ISPRobustLossWithEdge
-from ISPDataReader import ISPDataReader
+from ISPDataReader import RealISPDataReader
 from CharbonnierLoss import RawBayerHybridLoss
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 ssim = StructuralSimilarityIndexMeasure(data_range=1.0).to(device)
 gamma_space_ispg_loss = AdvancedISPGLoss(alpha_edge=0.03, alpha_sym=0.05).to(device)
-
-def l1_ssim_loss(output, target, alpha=0.5):
-    output = output.float()
-    target = target.float()
-
-    # 1. SSIM Loss (對 4 頻道進行批次計算)
-    ssim_val = ssim(output, target)
-    ssim_loss = 1.0 - torch.clamp(ssim_val, 0.0, 1.0)
-
-    # 2. 亮度加權 L1 Loss (針對 4 通道 RGGB 調整權重)
-    # 4 通道分別對應 R, G1, G2, B，此處給予均等的 0.25 權重計算區域亮度，或者可依需求微調
-    weights = torch.tensor([0.25, 0.25, 0.25, 0.25], device=target.device).view(1, 4, 1, 1)
-    luma_target = torch.sum(target * weights, dim=1, keepdim=True)
-    
-    # 針對暗部加權（讓網路更關注暗部噪點的消除）
-    dark_weight = 1.0 + (1.0 - torch.clamp(luma_target, 0, 1))
-    l1_val = torch.mean(dark_weight * torch.abs(output - target))
-
-    # 3. 權重加總 (alpha 給 SSIM，1-alpha 給 L1)
-    total_loss = alpha * ssim_loss + (1.0 - alpha) * l1_val
-
-    return total_loss
-
-def log_l1_loss(output, target, eps=1e-4):
-    output = output.float()
-    target = target.float()
-
-    # 1. 加上極小的 eps 防止取 log 時變成負無窮大 (NaN)
-    output_safe = torch.clamp(output, min=eps)
-    target_safe = torch.clamp(target, min=eps)
-
-    # 2. 轉換到 Log 空間計算 L1 Loss
-    # 這樣可以自然地對暗部進行非線性加權，防止暗部被壓黑
-    output_log = torch.log(output_safe)
-    target_log = torch.log(target_safe)
-
-    loss = torch.mean(torch.abs(output_log - target_log))
-    return loss
 
 # --- 輔助函式：從檔名解析快門時間計算 Ratio ---
 def extract_exposure_time(path):
@@ -347,17 +309,21 @@ if __name__ == "__main__":
         short_img = torch.from_numpy(short_img_np).unsqueeze(0).float().to(device)
         short_img = torch.clamp(short_img, min=1e-6)
 
-        # 5. 透過開根號（類似 1/1.8 Gamma 壓縮），將大動態範圍平滑壓回 0~1 供 U-Net/Sigmoid 使用
+        # 5. 透過開根號（類似 1/2.2 Gamma 壓縮），將大動態範圍平滑壓回 0~1 供 U-Net/Sigmoid 使用
         # 這樣既不會像 clamp 那樣死白切斷，又能讓輸入與輸出的尺度完美對齊！
-        short_gamma = torch.pow(short_img, 1.0 / 1.8)
+        short_gamma = torch.pow(short_img, 1.0 / 2.2)
 
         # --- 5. 推論 ---
         with torch.no_grad():
-            output = model(short_gamma)  # 預期輸出 [1, 4, H, W]
+            output_gamma = model(short_gamma)  # 預期輸出 [1, 4, H, W]
 
-        print("Model raw output min:", output.min().item(), "max:", output.max().item())
+        print("Model raw output min:", output_gamma.min().item(), "max:", output_gamma.max().item())
 
 
+    
+        # 反向 Gamma 還原（回到線性空間）
+        # 因為訓練時做了 pow(x, 1/2.2)，推論出來後要做 pow(x, 2.2) 還原線性亮度
+        output = torch.pow(output_gamma, 2.2)
 
         # 1. 💡 必須先將 Tensor 從 GPU 搬回 CPU，並轉成 NumPy 陣列
         # 假設 output 形狀是 [1, 4, H, W]，先拿掉 batch 維度 -> [4, H, W]，再轉置成 [H, W, 4]
@@ -386,17 +352,14 @@ if __name__ == "__main__":
         # cv2.destroyAllWindows()
         # show_image(bayer_img, title="Bayer Image")
 
-        # 3. 反向 Gamma 還原（回到線性空間）
-        # 因為訓練時做了 pow(x, 1/1.8)，推論出來後要做 pow(x, 1.8) 還原線性亮度
-        bayer_linear = np.power(np.clip(bayer_img, 0.0, 1.0), 1.8)
 
         # 6. 轉 16-bit 進行 Demosaic (對應你 C++ 的 demosaic)
-        raw_16u = (np.clip(bayer_linear, 0.0, 1.0) * 65535.0).astype(np.uint16)
+        raw_16u = (np.clip(bayer_img, 0.0, 1.0) * 65535.0).astype(np.uint16)
         bgr16u = cv2.cvtColor(raw_16u, cv2.COLOR_BayerRG2RGB)  # 輸出其實是 BGR
-        bgr_linear = bgr16u.astype(np.float32) / 65535.0
+        bgr_32f = bgr16u.astype(np.float32) / 65535.0
 
         # 7. 直接套用 process_raw 回傳的專屬 ccm (對應你 C++ 的 colorCorrection)
-        rgb_linear = cv2.cvtColor(bgr_linear, cv2.COLOR_BGR2RGB)
+        rgb_32f = cv2.cvtColor(bgr_32f, cv2.COLOR_BGR2RGB)
 
         ccm = np.array(
             [
@@ -406,13 +369,11 @@ if __name__ == "__main__":
             ],
             dtype=np.float32,
         )
-        rgb_ccm = cv2.transform(rgb_linear, ccm)
-        rgb_ccm = np.maximum(rgb_ccm, 0.0)  # 只防護負數，不限制上限
+        rgb_ccm = cv2.transform(rgb_32f, ccm)
 
         
         # 5. 套用 Gamma (1.8) 與 Sharpening (0.5)
-        gamma = 1.8
-        rgb_gamma = np.power(np.maximum(rgb_ccm, 0.0), 1.0 / gamma)
+        rgb_gamma = np.power(np.maximum(rgb_ccm, 0.0), 1.0 / 2.2)
 
         sharpening_level = 0.5
         blurred = cv2.GaussianBlur(rgb_gamma, (0, 0), 3)
@@ -527,7 +488,7 @@ if __name__ == "__main__":
                     short_scaled_val = torch.clamp(short_scaled_val, min=1e-6)
                     
                     # 4. Gamma 壓縮（對齊模型實際接收的輸入特徵）
-                    short_scaled_val_gamma = torch.pow(short_scaled_val, 1.0 / 1.8)
+                    short_scaled_val_gamma = torch.pow(short_scaled_val, 1.0 / 2.2)
                     target_tensors = short_scaled_val_gamma[:32]
 
                     # 5. 轉成 CPU numpy 陣列，並逐個塞入清單
@@ -544,16 +505,18 @@ if __name__ == "__main__":
             print(f"成功收集 {len(calib_data_list)} 筆經過完整前處理的校準樣本！")
 
 
-            # 假設你的校準資料已經預先處理好並存成 shape 為 (1, C, H, W) 的 numpy float32 陣列清單
-            calib_data = [np.random.rand(1, 4, 256, 256).astype(np.float32) for _ in range(30)] 
-            dr = ISPDataReader(calib_data)
+            dr = RealISPDataReader(calib_data_list)
 
             quantize_static(
                 model_input=model_fp32,
                 model_output=model_int8,
                 calibration_data_reader=dr,
                 quant_format=ort.quantization.QuantFormat.QDQ,
-                weight_type=QuantType.QInt8
+                weight_type=QuantType.QInt8,
+                activation_type=QuantType.QUInt8,
+                calibrate_method=CalibrationMethod.Entropy,
+                # 將模型最後輸出的節點名稱填在這裡（透過 Netron 查看最後一層 Conv 的 Name）
+                nodes_to_exclude=["Output_Conv_Node_Name_1", "Output_Conv_Node_Name_2"]
             )
             print("INT8 model generated successfully!")
 
