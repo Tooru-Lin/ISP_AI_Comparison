@@ -476,7 +476,7 @@ ISP_ErrCode ISP_NormalizeExposureByP50_RGGB(
 
 
 
-ISP_ErrCode ISP_ApplyToneMapping(
+ISP_ErrCode ISP_GammaCorrection(
     ISP_Context* ctx,
     ISP_Mat* img,
     float gamma) {
@@ -488,7 +488,7 @@ ISP_ErrCode ISP_ApplyToneMapping(
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         cv::Mat img_mat = isp_mat_to_cvmat(img);
 
-        ISP::ErrCode ec = isp->applyToneMapping(img_mat, gamma);
+        ISP::ErrCode ec = isp->gammaCorrection(img_mat, gamma);
 
         // ½Æ»s­×§ï¦^ ISP_Mat
         memcpy(img->data, img_mat.data, img->step * img->rows);

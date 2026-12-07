@@ -227,14 +227,14 @@ int main() {
     // 色調映射
     if (isp.getParamBool("DoGamma"))
     {
-        ec = isp.applyToneMapping(bgr32, 1.8f);
+        ec = isp.gammaCorrection(bgr32, 2.2f);
         if (ec != ISP::ErrCode::Ok) {
-            std::cerr << "applyToneMapping failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+            std::cerr << "gammaCorrection failed with ErrCode=" << static_cast<int>(ec) << std::endl;
         }
 
         //cv::threshold(bgr32, bgr32, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
         //cv::threshold(bgr32, bgr32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
-        isp.showPreview(bgr32, "Tone Mapping", scale);
+        isp.showPreview(bgr32, "Gamma Correction", scale);
     }
 
     //......................................................................................................//

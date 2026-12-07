@@ -20,7 +20,7 @@ namespace ISP_Comparison
     public enum enumAutoWhiteBalance { None = 0, Default = 1, GrayWorld = 2, WhitePatch = 3 }
     public enum enumColorCorrection { None = 0, Default = 1 }
     public enum enumDenoise { None = 0, Bilateral = 1, Ai_RawModel = 2, Ai_OptimizedModel = 3, Ai_Fp16Model = 4, Ai_Int8Model = 5 }
-    public enum enumToneMapping { None = 0, Gamma2_2 = 1, Gamma1_8 = 2 }
+    public enum enumGammaCorrection { None = 0, Gamma2_2 = 1, Gamma1_8 = 2 }
     public enum enumDistortionCorrection { None = 0, Default = 1 }
     public enum enumSharpening { None = 0, UnsharpMask = 1 }
 
@@ -38,7 +38,7 @@ namespace ISP_Comparison
         Demosaic,
         AutoWhiteBalance,
         ColorCorrection,
-        ToneMapping,
+        GammaCorrection,
         DistortionCorrection,
         Sharpening,
         AiModelType  // 新增：用於選擇 AI 模型
@@ -67,7 +67,7 @@ namespace ISP_Comparison
                 { PipelineKey.AutoWhiteBalance, typeof(enumAutoWhiteBalance) },
                 { PipelineKey.ColorCorrection, typeof(enumColorCorrection) },
                 { PipelineKey.Denoise, typeof(enumDenoise) },
-                { PipelineKey.ToneMapping, typeof(enumToneMapping) },
+                { PipelineKey.GammaCorrection, typeof(enumGammaCorrection) },
                 { PipelineKey.DistortionCorrection, typeof(enumDistortionCorrection) },
                 { PipelineKey.Sharpening, typeof(enumSharpening) },
                 { PipelineKey.AiModelType, typeof(enumAiModelType) }  // 新增
@@ -83,7 +83,7 @@ namespace ISP_Comparison
                 { PipelineKey.AutoWhiteBalance, enumAutoWhiteBalance.Default },
                 { PipelineKey.ColorCorrection, enumColorCorrection.Default },
                 { PipelineKey.Denoise, enumDenoise.Bilateral },
-                { PipelineKey.ToneMapping, enumToneMapping.Gamma1_8 },
+                { PipelineKey.GammaCorrection, enumGammaCorrection.Gamma1_8 },
                 { PipelineKey.DistortionCorrection, enumDistortionCorrection.Default },
                 { PipelineKey.Sharpening, enumSharpening.UnsharpMask },
                 { PipelineKey.AiModelType, enumAiModelType.ModelOptimized }  // 預設用優化模型
@@ -422,26 +422,26 @@ namespace ISP_Comparison
                 }
                 sw.Stop();
                 moduleTimings["ColorCorrection"] = sw.Elapsed;
-                    
 
-                    
 
-                // 7. Tone mapping
+
+
+                // 7. Gamma Correction
                 sw.Restart();
-                mPipeProcess.TryGetValue(PipelineKey.ToneMapping, out obj);
+                mPipeProcess.TryGetValue(PipelineKey.GammaCorrection, out obj);
                 switch (obj)
                 {
-                    case enumToneMapping.Gamma1_8:
-                        ec = isp.ApplyToneMapping(ref Output_Color, 1.8f);
+                    case enumGammaCorrection.Gamma1_8:
+                        ec = isp.ApplyGammaCorrection(ref Output_Color, 1.8f);
                         if (ec != ISP_ErrCode.Ok) { Console.WriteLine($"Tone mapping failed: {ec}");}
                         break;
-                    case enumToneMapping.Gamma2_2:
-                        ec = isp.ApplyToneMapping(ref Output_Color, 2.2f);
+                    case enumGammaCorrection.Gamma2_2:
+                        ec = isp.ApplyGammaCorrection(ref Output_Color, 2.2f);
                         if (ec != ISP_ErrCode.Ok) { Console.WriteLine($"Tone mapping failed: {ec}");}
                         break;
                 }
                 sw.Stop();
-                moduleTimings["ToneMapping"] = sw.Elapsed;
+                moduleTimings["GammaCorrection"] = sw.Elapsed;
 
                 // 8. Sharpening
                 sw.Restart();

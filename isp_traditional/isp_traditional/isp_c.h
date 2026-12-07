@@ -197,7 +197,7 @@ extern "C" {
         float Target_P50);
 
     // ¦â½Õ¬M®g
-    ISP_API ISP_ErrCode ISP_ApplyToneMapping(
+    ISP_API ISP_ErrCode ISP_GammaCorrection(
         ISP_Context* ctx,
         ISP_Mat* img,
         float gamma);

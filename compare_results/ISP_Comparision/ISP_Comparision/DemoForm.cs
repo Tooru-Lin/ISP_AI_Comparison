@@ -496,8 +496,8 @@ namespace ISP_Comparison
             RegisterEnumCombo(cbDenoise1, PipelineKey.Denoise, typeof(enumDenoise));
             RegisterEnumCombo(cbDenoise2, PipelineKey.Denoise, typeof(enumDenoise));
 
-            RegisterEnumCombo(cbTone1, PipelineKey.ToneMapping, typeof(enumToneMapping));
-            RegisterEnumCombo(cbTone2, PipelineKey.ToneMapping, typeof(enumToneMapping));
+            RegisterEnumCombo(cbTone1, PipelineKey.GammaCorrection, typeof(enumGammaCorrection));
+            RegisterEnumCombo(cbTone2, PipelineKey.GammaCorrection, typeof(enumGammaCorrection));
 
             RegisterEnumCombo(cbDistort1, PipelineKey.DistortionCorrection, typeof(enumDistortionCorrection));
             RegisterEnumCombo(cbDistort2, PipelineKey.DistortionCorrection, typeof(enumDistortionCorrection));
@@ -596,7 +596,7 @@ namespace ISP_Comparison
                 bmp = ISPModules.ApplyAutoWhiteBalance(bmp, GetOpt("Auto White Balance"));
                 bmp = ISPModules.ApplyColorCorrectionMatrix(bmp, GetOpt("Color Correction Matrix"));
                 bmp = ISPModules.ApplyNoiseReduction(bmp, GetOpt("Noise Reduction"));
-                bmp = ISPModules.ApplyToneMapping(bmp, GetOpt("Tone Mapping"));
+                bmp = ISPModules.ApplyGammaCorrection(bmp, GetOpt("Tone Mapping"));
                 bmp = ISPModules.ApplyDistortionCorrection(bmp, GetOpt("Distortion Correction"));
                 bmp = ISPModules.ApplySharpening(bmp, GetOpt("Sharpening"));
                 // Frame Rate does not change pixels; ignore in offline processing
@@ -624,7 +624,7 @@ namespace ISP_Comparison
             public static Bitmap ApplyAutoWhiteBalance(Bitmap src, string option) { return src; }
             public static Bitmap ApplyColorCorrectionMatrix(Bitmap src, string option) { return src; }
             public static Bitmap ApplyNoiseReduction(Bitmap src, string option) { return src; }
-            public static Bitmap ApplyToneMapping(Bitmap src, string option) { return src; }
+            public static Bitmap ApplyGammaCorrection(Bitmap src, string option) { return src; }
             public static Bitmap ApplyDistortionCorrection(Bitmap src, string option) { return src; }
             public static Bitmap ApplySharpening(Bitmap src, string option) { return src; }
         }
@@ -769,7 +769,7 @@ namespace ISP_Comparison
                 if (lblDenoiseTime1 != null) lblDenoiseTime1.Text = fmt("Denoise");
                 if (lblDemosaicTime1 != null) lblDemosaicTime1.Text = fmt("Demosaic");
                 if (lblCCMTime1 != null) lblCCMTime1.Text = fmt("ColorCorrection");
-                if (lblToneTime1 != null) lblToneTime1.Text = fmt("ToneMapping");
+                if (lblToneTime1 != null) lblToneTime1.Text = fmt("GammaCorrection");
                 if (lblSharpenTime1 != null) lblSharpenTime1.Text = fmt("Sharpening");
             }
             else
@@ -779,7 +779,7 @@ namespace ISP_Comparison
                 if (lblDenoiseTime2 != null) lblDenoiseTime2.Text = fmt("Denoise");
                 if (lblDemosaicTime2 != null) lblDemosaicTime2.Text = fmt("Demosaic");
                 if (lblCCMTime2 != null) lblCCMTime2.Text = fmt("ColorCorrection");
-                if (lblToneTime2 != null) lblToneTime2.Text = fmt("ToneMapping");
+                if (lblToneTime2 != null) lblToneTime2.Text = fmt("GammaCorrection");
                 if (lblSharpenTime2 != null) lblSharpenTime2.Text = fmt("Sharpening");
             }
         }

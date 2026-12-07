@@ -19,7 +19,7 @@ public:
         DenoiseFailed,
         DemosaicFailed,
         ColorCorrectionFailed,
-        ToneMappingFailed,
+        GammaFailed,
         SharpeningFailed,
         PreviewFailed,
         Exception,
@@ -107,7 +107,9 @@ public:
     ErrCode normalizeExposureByP50_RGGB(cv::Mat& img, float Target_P50);
     
     // 色調映射與Gamma校正
-    ErrCode applyToneMapping(cv::Mat& img, float gamma = 1);
+    //ErrCode applyToneMapping(cv::Mat& img, float gamma = 1);
+
+    ErrCode gammaCorrection(cv::Mat& img, float gamma = 1);
 
     // 銳化
     ErrCode sharpening(cv::Mat& img, double Sharpening_Level = 0);

@@ -16,7 +16,7 @@ namespace ISP_CSharp
         InvalidInput = 4,
         DemosaicFailed = 5,
         ColorCorrectionFailed = 6,
-        ToneMappingFailed = 7,
+        GammaCorrectionFailed = 7,
         SharpeningFailed = 8,
         PreviewFailed = 9,
         Exception = 10,
@@ -235,7 +235,7 @@ namespace ISP_CSharp
 
         // 色調映射
         [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
-        public static extern ISP_ErrCode ISP_ApplyToneMapping(
+        public static extern ISP_ErrCode ISP_GammaCorrection(
             IntPtr ctx,
             ref ISP_Mat img,
             float gamma);
@@ -606,9 +606,9 @@ namespace ISP_CSharp
         /// <summary>
         /// 色調映射
         /// </summary>
-        public ISP_ErrCode ApplyToneMapping(ref ISP_Mat img, float gamma)
+        public ISP_ErrCode ApplyGammaCorrection(ref ISP_Mat img, float gamma)
         {
-            return ISP_NativeMethods.ISP_ApplyToneMapping(ctx, ref img, gamma);
+            return ISP_NativeMethods.ISP_GammaCorrection(ctx, ref img, gamma);
         }
 
         /// <summary>

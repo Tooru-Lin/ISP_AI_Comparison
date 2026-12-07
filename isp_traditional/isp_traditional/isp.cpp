@@ -10,12 +10,55 @@
 #include <filesystem>
 #include <onnxruntime_cxx_api.h>
 #include <omp.h>
+#include <cmath>
 
 
 // 在 includes 之後加入（靠近檔案頂端）
 static void CalLowHigh(const cv::Mat& img, double& lowVal, double& highVal);
 // 取前幾大均值
 static double getBiggestMean(const cv::Mat& channel, double ratio = 0.05);
+
+
+
+
+class GammaLUT {
+private:
+    // 用 std::vector<float> 儲存 256 個元素的查表快取
+    std::unordered_map<int, std::vector<float>> lut_cache_;
+    std::mutex mtx_;
+
+    int get_key(double gamma) {
+        return static_cast<int>(std::round(gamma * 1000.0));
+    }
+
+public:
+    const std::vector<float>& get(double gamma_val) {
+        int key = get_key(gamma_val);
+
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            auto it = lut_cache_.find(key);
+            if (it != lut_cache_.end()) {
+                return it->second;
+            }
+        }
+
+        // 建立 256 階的浮點數 LUT
+        std::vector<float> temp_lut(256);
+        for (int i = 0; i < 256; ++i) {
+            float val = static_cast<float>(i) / 255.0f;
+            temp_lut[i] = std::pow(val, static_cast<float>(1.0 / gamma_val));
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            lut_cache_[key] = std::move(temp_lut);
+            return lut_cache_[key];
+        }
+    }
+};
+
+static GammaLUT g_gamma_lut;
 
 // ========================================
 // 功能：從 RAW 檔案加載影像並提取元數據
@@ -282,112 +325,6 @@ ISP::ErrCode ISP::blackAndWhiteLevelCorrection(cv::Mat& raw, float black_level, 
         return ErrCode::Unknown;
     }
 }
-
-//// ========================================
-//// 功能：白平衡增益計算 - Gray World 方法
-//// 說明：假設場景平均顏色為灰色，計算使各通道平均值相等的增益
-//// 輸入參數：
-////   - img: BGR 彩色影像 (CV_32F)
-//// 輸出參數：
-////   - gain_R, gain_G, gain_B: 計算出的 RGB 增益
-//// 回傳：
-////   - ErrCode::Ok 成功
-////   - ErrCode::EmptyImage 影像為空
-////   - ErrCode::InvalidInput 影像格式不支援
-////   - ErrCode::Exception 例外發生
-////   - ErrCode::Unknown 未知錯誤
-//// ========================================
-//ISP::ErrCode ISP::calAWBGain_GrayWorld(const cv::Mat& img, double& gain_R, double& gain_G, double& gain_B) {
-//    try {
-//        // 防呆：檢查輸入
-//        if (img.empty()) {
-//            return ErrCode::EmptyImage;
-//        }
-//        if (img.depth() != CV_32F || img.channels() != 3) {
-//            return ErrCode::InvalidInput;
-//        }
-//
-//        // 複製並確保為 CV_32F
-//        cv::Mat img32F;
-//        img.convertTo(img32F, CV_32F);
-//
-//        // 拆成通道
-//        std::vector<cv::Mat> channels(3);
-//        cv::split(img32F, channels);
-//
-//        // 計算各通道平均值
-//        double meanR = cv::mean(channels[2])[0];
-//        double meanG = cv::mean(channels[1])[0];
-//        double meanB = cv::mean(channels[0])[0];
-//        double meanGray = (meanR + meanG + meanB) / 3.0;
-//
-//        // 計算增益
-//        double eps = 1e-6;
-//        gain_R = meanGray / (meanR + eps);
-//        gain_G = meanGray / (meanG + eps);
-//        gain_B = meanGray / (meanB + eps);
-//
-//        return ErrCode::Ok;
-//    }
-//    catch (const std::exception& ex) {
-//        std::cerr << "Exception in calAWBGain_GrayWorld: " << ex.what() << std::endl;
-//        return ErrCode::Exception;
-//    }
-//    catch (...) {
-//        std::cerr << "Unknown exception in calAWBGain_GrayWorld" << std::endl;
-//        return ErrCode::Unknown;
-//    }
-//}
-//
-//// ========================================
-//// 功能：白平衡增益計算 - White Patch 方法
-//// 說明：找影像中最亮的區域作為白點參考，計算增益
-//// 輸入參數：
-////   - img: BGR 彩色影像 (CV_32F)
-//// 輸出參數：
-////   - gain_R, gain_G, gain_B: 計算出的 RGB 增益
-//// 回傳：
-////   - ErrCode::Ok 成功
-////   - ErrCode::EmptyImage 影像為空
-////   - ErrCode::InvalidInput 影像格式不支援
-////   - ErrCode::Exception 例外發生
-////   - ErrCode::Unknown 未知錯誤
-//// ========================================
-//ISP::ErrCode ISP::calAWBGain_WhitePatch(const cv::Mat& img, double& gain_R, double& gain_G, double& gain_B) {
-//    try {
-//        // 防呆：檢查輸入
-//        if (img.empty()) {
-//            return ErrCode::EmptyImage;
-//        }
-//        if (img.depth() != CV_32F || img.channels() != 3) {
-//            return ErrCode::InvalidInput;
-//        }
-//
-//        // 拆成通道
-//        std::vector<cv::Mat> channels(3);
-//        cv::split(img, channels);
-//
-//        // 取前 5% 最亮像素的平均值
-//        double R_mean = getBiggestMean(channels[2]);
-//        double G_mean = getBiggestMean(channels[1]);
-//        double B_mean = getBiggestMean(channels[0]);
-//
-//        // G 作為參考
-//        gain_R = G_mean / R_mean;
-//        gain_G = 1.0;
-//        gain_B = G_mean / B_mean;
-//
-//        return ErrCode::Ok;
-//    }
-//    catch (const std::exception& ex) {
-//        std::cerr << "Exception in calAWBGain_WhitePatch: " << ex.what() << std::endl;
-//        return ErrCode::Exception;
-//    }
-//    catch (...) {
-//        std::cerr << "Unknown exception in calAWBGain_WhitePatch" << std::endl;
-//        return ErrCode::Unknown;
-//    }
-//}
 
 // ========================================
 // 功能：白平衡增益計算 - Gray World 方法 (RAW BGGR 專用)
@@ -870,7 +807,7 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
             return ErrCode::InvalidInput;
         }
 
-        applyToneMapping(raw, 2.2f);
+        gammaCorrection(raw, 2.2f);
 
         // 確保 raw 為 single-channel 或多通道 float (0..1)
         cv::Mat inputMat;
@@ -1083,7 +1020,7 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
         //cv::threshold(merged, merged, 1.0, 1.0, cv::THRESH_TRUNC);
 
         //outChannels = merged;
-        applyToneMapping(raw, 1.0f / 2.2f);
+        gammaCorrection(raw, 1.0f / 2.2f);
 
         //cv::threshold(raw, raw, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
         //cv::threshold(raw, raw, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
@@ -1124,7 +1061,6 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
 // ========================================
 ISP::ErrCode ISP::colorCorrection(const cv::Mat& img, const cv::Mat& ccm, cv::Mat& out) {
     try {
-        // 防呆：檢查輸入
         if (img.empty()) {
             return ErrCode::EmptyImage;
         }
@@ -1135,22 +1071,43 @@ ISP::ErrCode ISP::colorCorrection(const cv::Mat& img, const cv::Mat& ccm, cv::Ma
             return ErrCode::InvalidInput;
         }
 
-        // 不修改原輸入，先複製到工作 Mat
+        // 1. 轉換為 32F 浮點數（若原本就是則直接複製參考）
         cv::Mat tmp;
         img.convertTo(tmp, CV_32F);
 
-        // 1. BGR -> RGB
-        cv::cvtColor(tmp, tmp, cv::COLOR_BGR2RGB);
+        // 2. 為了對應 OpenCV 的 BGR 記憶體排列，我們在數學上對調 CCM 的行列
+        // 這樣做可以直接省掉前後兩次昂貴的 cv::cvtColor 全圖掃描！
+        cv::Mat bgr_ccm = cv::Mat::zeros(3, 3, CV_32F);
 
-        // 2. 套用 CCM 矩陣轉換
-        cv::transform(tmp, tmp, ccm);
+        // 取得原 ccm 的指標
+        const float* src_m = ccm.ptr<float>();
+        // 若 ccm 是 double 型態，也可以相容轉型
+        // 這裡以 CV_32F 為主，若 ccm 可能為 CV_64F 可自行用 ccm.at<double>(r, c)
 
-        // 3. RGB -> BGR (回到 OpenCV 格式)
-        cv::cvtColor(tmp, tmp, cv::COLOR_RGB2BGR);
+        // 矩陣重排公式（將 RGB CCM 轉為 BGR 專用 CCM）
+        auto get_val = [&](int r, int c) {
+            if (ccm.type() == CV_64F) return static_cast<float>(ccm.at<double>(r, c));
+            return ccm.at<float>(r, c);
+            };
 
-        // 4. clip 到 0~1 (防止溢位)
-        //cv::threshold(tmp, tmp, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
-        //cv::threshold(tmp, tmp, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
+        // BGR 矩陣對應置換
+        float m00 = get_val(0, 0), m01 = get_val(0, 1), m02 = get_val(0, 2);
+        float m10 = get_val(1, 0), m11 = get_val(1, 1), m12 = get_val(1, 2);
+        float m20 = get_val(2, 0), m21 = get_val(2, 1), m22 = get_val(2, 2);
+
+        // 對應 BGR 順序的重組矩陣
+        cv::Matx33f adjusted_ccm(
+            m22, m21, m20,  // 对应 B 通道
+            m12, m11, m10,  // 对应 G 通道
+            m02, m01, m00   // 对应 R 通道
+        );
+
+        // 3. 直接對 BGR 影像做 transform，全圖只需要跑這一次！
+        cv::transform(tmp, tmp, adjusted_ccm);
+
+        // 4. 夾取範圍 [0.0, 1.0]（若需要可打開）
+        // cv::threshold(tmp, tmp, 0.0, 0.0, cv::THRESH_TOZERO);
+        // cv::threshold(tmp, tmp, 1.0, 1.0, cv::THRESH_TRUNC);
 
         out = tmp;
         return ErrCode::Ok;
@@ -1289,7 +1246,7 @@ ISP::ErrCode ISP::normalizeExposureByP50_RGGB(cv::Mat& img_float, float Target_P
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in normalizeExposureByP50_RGGB: " << ex.what() << std::endl;
-        return ErrCode::ToneMappingFailed;
+        return ErrCode::GammaFailed;
     }
     catch (...) {
         std::cerr << "Unknown exception in normalizeExposureByP50_RGGB" << std::endl;
@@ -1319,50 +1276,97 @@ ISP::ErrCode ISP::normalizeExposureByP50_RGGB(cv::Mat& img_float, float Target_P
 //   - ErrCode::Exception 例外發生
 //   - ErrCode::Unknown 未知錯誤
 // ========================================
-ISP::ErrCode ISP::applyToneMapping(cv::Mat& img_float, float gamma) {
+//ISP::ErrCode ISP::applyToneMapping(cv::Mat& img_float, float gamma) {
+//    try {
+//        // 防呆：檢查輸入
+//        if (img_float.empty()) {
+//            return ErrCode::EmptyImage;
+//        }
+//        if (gamma <= 0.0f) {
+//            return ErrCode::InvalidInput;
+//        }
+//
+//        cv::Mat tmp = img_float.clone();
+//
+//        // 1. 拆成通道並清理無效值
+//        std::vector<cv::Mat> channels;
+//        cv::split(tmp, channels);
+//
+//        for (auto& c : channels) {
+//            // 負值設 0 (防止負數影響 gamma 計算)
+//            c.setTo(0, c < 0);
+//
+//            // 避免 NaN
+//            cv::patchNaNs(c, 0.0);
+//
+//            // 避免過大 (防止浮點溢位)
+//            cv::threshold(c, c, 1e6, 1e6, cv::THRESH_TRUNC);
+//        }
+//        cv::merge(channels, tmp);
+//
+//        // 2. 套用 Gamma 校正
+//        cv::pow(tmp, 1.0 / gamma, img_float);
+//
+//        // 3. Clip 到 0~1 範圍
+//        cv::threshold(img_float, img_float, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
+//        cv::threshold(img_float, img_float, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
+//
+//        return ErrCode::Ok;
+//    }
+//    catch (const std::exception& ex) {
+//        std::cerr << "Exception in applyToneMapping: " << ex.what() << std::endl;
+//        return ErrCode::GammaFailed;
+//    }
+//    catch (...) {
+//        std::cerr << "Unknown exception in applyToneMapping" << std::endl;
+//        return ErrCode::Unknown;
+//    }
+//}
+
+
+ISP::ErrCode ISP::gammaCorrection(cv::Mat& img, float gamma_val) {
     try {
-        // 防呆：檢查輸入
-        if (img_float.empty()) {
-            return ErrCode::EmptyImage;
+        if (img.empty()) return ErrCode::EmptyImage;
+        if (gamma_val <= 0.0) gamma_val = 2.2;
+
+        // 1. 安全夾取範圍 [0.0, 1.0]
+        cv::threshold(img, img, 0.0, 0.0, cv::THRESH_TOZERO);
+        cv::threshold(img, img, 1.0, 1.0, cv::THRESH_TRUNC);
+
+        // 取得對應的 LUT 參考
+        const auto& lut = g_gamma_lut.get(gamma_val);
+
+        // 2. 直接用指標走訪全圖（支援單通道與多通道，全程保持 CV_32F 浮點數）
+        int rows = img.rows;
+        int cols = img.cols * img.channels();
+
+        if (img.isContinuous()) {
+            cols *= rows;
+            rows = 1;
         }
-        if (gamma <= 0.0f) {
-            return ErrCode::InvalidInput;
+
+        for (int i = 0; i < rows; ++i) {
+            float* ptr = img.ptr<float>(i);
+            for (int j = 0; j < cols; ++j) {
+                // 將 0.0~1.0 映射到 0~255 的整數索引
+                int idx = static_cast<int>(ptr[j] * 255.0f + 0.5f);
+                if (idx < 0) idx = 0;
+                if (idx > 255) idx = 255;
+
+                // 直接查表賦值
+                ptr[j] = lut[idx];
+            }
         }
-
-        cv::Mat tmp = img_float.clone();
-
-        // 1. 拆成通道並清理無效值
-        std::vector<cv::Mat> channels;
-        cv::split(tmp, channels);
-
-        for (auto& c : channels) {
-            // 負值設 0 (防止負數影響 gamma 計算)
-            c.setTo(0, c < 0);
-
-            // 避免 NaN
-            cv::patchNaNs(c, 0.0);
-
-            // 避免過大 (防止浮點溢位)
-            cv::threshold(c, c, 1e6, 1e6, cv::THRESH_TRUNC);
-        }
-        cv::merge(channels, tmp);
-
-        // 2. 套用 Gamma 校正
-        cv::pow(tmp, 1.0 / gamma, img_float);
-
-        // 3. Clip 到 0~1 範圍
-        cv::threshold(img_float, img_float, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
-        cv::threshold(img_float, img_float, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
         return ErrCode::Ok;
     }
-    catch (const std::exception& ex) {
-        std::cerr << "Exception in applyToneMapping: " << ex.what() << std::endl;
-        return ErrCode::ToneMappingFailed;
+    catch (const cv::Exception& ex) {
+        std::cerr << "OpenCV Exception in gamma: " << ex.what() << std::endl;
+        return ErrCode::GammaFailed;
     }
-    catch (...) {
-        std::cerr << "Unknown exception in applyToneMapping" << std::endl;
-        return ErrCode::Unknown;
+    catch (const std::exception& ex) {
+        std::cerr << "Exception in gamma: " << ex.what() << std::endl;
+        return ErrCode::GammaFailed;
     }
 }
 
