@@ -56,6 +56,8 @@ namespace ISP_CSharp
         public int step;         // 行步長（bytes）
     }
 
+
+
     // ========================================
     // ISP_Context 結構體（對應 C++ 的 ISP_Context）
     // ========================================
@@ -63,6 +65,7 @@ namespace ISP_CSharp
     {
         public IntPtr isp_instance;
     }
+    
 
     // ========================================
     // P/Invoke 聲明 - 生命週期管理
@@ -280,6 +283,9 @@ namespace ISP_CSharp
             out int cols,
             out int channels,
             out int type);
+
+        [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void FreeISPMat(ref ISP_Mat mat);
     }
 
     // ========================================
@@ -326,58 +332,6 @@ namespace ISP_CSharp
                 disposed = true;
             }
         }
-
-        // ========================================
-        // 參數操作方法
-        // ========================================
-
-        ///// <summary>
-        ///// 設定布爾參數
-        ///// </summary>
-        //public ISP_ErrCode SetParamBool(string key, bool value)
-        //{
-        //    return ISP_NativeMethods.ISP_SetParamBool(ctx, key, value ? 1 : 0);
-        //}
-
-        ///// <summary>
-        ///// 取得布爾參數
-        ///// </summary>
-        //public bool GetParamBool(string key)
-        //{
-        //    return ISP_NativeMethods.ISP_GetParamBool(ctx, key) != 0;
-        //}
-
-        ///// <summary>
-        ///// 設定 AWB 方法
-        ///// </summary>
-        //public ISP_ErrCode SetParamAWB(ISP_AWB_Method method)
-        //{
-        //    return ISP_NativeMethods.ISP_SetParamAWB(ctx, method);
-        //}
-
-        ///// <summary>
-        ///// 取得 AWB 方法
-        ///// </summary>
-        //public ISP_AWB_Method GetParamAWB()
-        //{
-        //    return ISP_NativeMethods.ISP_GetParamAWB(ctx);
-        //}
-
-        ///// <summary>
-        ///// 設定 Demosaic 方法
-        ///// </summary>
-        //public ISP_ErrCode SetParamDemosaic(ISP_Demosaic_Method method)
-        //{
-        //    return ISP_NativeMethods.ISP_SetParamDemosaic(ctx, method);
-        //}
-
-        ///// <summary>
-        ///// 取得 Demosaic 方法
-        ///// </summary>
-        //public ISP_Demosaic_Method GetParamDemosaic()
-        //{
-        //    return ISP_NativeMethods.ISP_GetParamDemosaic(ctx);
-        //}
 
         // ========================================
         // 影像處理方法
@@ -635,8 +589,12 @@ namespace ISP_CSharp
                 scale,
                 auto_contrast ? 1 : 0);
         }
+        public void FreeISPMat(ref ISP_Mat img)
+        {
+            ISP_NativeMethods.FreeISPMat(ref img);
+        }
     }
-
+    
     // ========================================
     // Mat 管理輔助類別
     // ========================================

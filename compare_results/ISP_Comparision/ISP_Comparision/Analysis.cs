@@ -34,14 +34,12 @@ namespace ISP_Comparison
             // 取得 depth: OpenCV macros: depth = type & 7
             int depth = mat.type & 0x7; // 0=CV_8U, 5=CV_32F, etc.
 
-            // 簡單支援判斷
             bool is8u = (depth == 0);
             bool is32f = (depth == 5);
 
             if (!(is8u || is32f))
                 throw new NotSupportedException("Only CV_8U or CV_32F supported");
 
-            // 只支援 1 或 3 通道
             if (!(channels == 1 || channels == 3))
                 throw new NotSupportedException("Only 1 or 3 channels supported");
 
@@ -52,25 +50,24 @@ namespace ISP_Comparison
             {
                 int dstStride = Math.Abs(bd.Stride);
                 int dstRowBytes = width * 3; // 24bpp
-                byte[] tmpRow = new byte[dstRowBytes]; // 每列有效像素資料
-                                                       // 依類型分流處理，使用可重複利用的緩衝區降低 GC
+                byte[] tmpRow = new byte[dstRowBytes];
+
                 if (is8u)
                 {
                     int srcRowBytes = width * channels;
                     byte[] srcRow = new byte[srcRowBytes];
+
                     for (int y = 0; y < height; y++)
                     {
                         IntPtr srcPtr = IntPtr.Add(mat.data, y * step);
                         Marshal.Copy(srcPtr, srcRow, 0, srcRowBytes);
 
-                        // 如果 src 為 3ch，直接複製 BGR
                         if (channels == 3)
                         {
-                            // bmp expects BGR for Format24bppRgb, so direct copy is fine
                             IntPtr dstPtr = IntPtr.Add(bd.Scan0, y * dstStride);
                             Marshal.Copy(srcRow, 0, dstPtr, dstRowBytes);
                         }
-                        else // channels == 1, 灰階複製到三通道
+                        else // channels == 1
                         {
                             for (int x = 0; x < width; x++)
                             {
@@ -89,6 +86,7 @@ namespace ISP_Comparison
                 {
                     int srcCount = width * channels;
                     float[] srcFloats = new float[srcCount];
+
                     for (int y = 0; y < height; y++)
                     {
                         IntPtr srcPtr = IntPtr.Add(mat.data, y * step);
@@ -99,27 +97,21 @@ namespace ISP_Comparison
                             for (int x = 0; x < width; x++)
                             {
                                 int sIdx = x * 3;
-                                // 假設 float 範圍為 [0,1]，否則會被 clamp
                                 float fb = srcFloats[sIdx + 0];
                                 float fg = srcFloats[sIdx + 1];
                                 float fr = srcFloats[sIdx + 2];
 
-                                byte b = FloatToByteClamped(fb);
-                                byte g = FloatToByteClamped(fg);
-                                byte r = FloatToByteClamped(fr);
-
                                 int dIdx = x * 3;
-                                tmpRow[dIdx + 0] = b;
-                                tmpRow[dIdx + 1] = g;
-                                tmpRow[dIdx + 2] = r;
+                                tmpRow[dIdx + 0] = FloatToByteClamped(fb);
+                                tmpRow[dIdx + 1] = FloatToByteClamped(fg);
+                                tmpRow[dIdx + 2] = FloatToByteClamped(fr);
                             }
                         }
                         else // channels == 1
                         {
                             for (int x = 0; x < width; x++)
                             {
-                                float fv = srcFloats[x];
-                                byte v = FloatToByteClamped(fv);
+                                byte v = FloatToByteClamped(srcFloats[x]);
                                 int dIdx = x * 3;
                                 tmpRow[dIdx + 0] = v;
                                 tmpRow[dIdx + 1] = v;

@@ -27,6 +27,7 @@ namespace ISP_Comparison
     // 新增：AI 模型選擇 enum
     public enum enumAiModelType { ModelRaw = 0, ModelOptimized = 1, ModelFloat16 = 2, ModelInt8 = 3}
 
+
     // Pipeline key 改成 enum
     public enum PipelineKey
     {
@@ -49,6 +50,7 @@ namespace ISP_Comparison
         private readonly Dictionary<PipelineKey, object> mPipeProcess;
         private readonly Dictionary<PipelineKey, Type> parameterTypes;
         private readonly object sync = new object();
+        private readonly List<ISP_Mat> _allocatedMats = new List<ISP_Mat>();
 
         // 新增：儲存上一次 Measure 的每模組耗時
         public Dictionary<string, TimeSpan> LastModuleTimings { get; private set; } = new Dictionary<string, TimeSpan>();
@@ -264,6 +266,8 @@ namespace ISP_Comparison
 
             try
             {
+                ReleaseLastOutputs();
+
                 // 解析 inputs
                 string rawPath = null;
                 float Target_P50 = 0.18f;
@@ -312,7 +316,8 @@ namespace ISP_Comparison
                     ErrMsg = $"Failed to load RAW file: {ec}";
                     return ErrCode;
                 }
-
+                TrackMat(cam_rgb);
+                TrackMat(Output_Grey);
 
                 // 1. 黑白電平校正
                 sw.Restart();
@@ -370,7 +375,7 @@ namespace ISP_Comparison
                 switch (obj)
                 {
                     case enumDenoise.Bilateral:
-                        ec = isp.Denoise_Bilateral(ref Output_Grey, 0.08f, 3);
+                        ec = isp.Denoise_Bilateral(ref Output_Grey, 30, 3);
                         if (ec != ISP_ErrCode.Ok) { ErrMsg = $"Denoise failed: {ec}"; }
                         break;
                     case enumDenoise.Ai_RawModel:
@@ -391,6 +396,7 @@ namespace ISP_Comparison
                 }
                 sw.Stop();
                 moduleTimings["Denoise"] = sw.Elapsed;
+                
 
 
                 // 5. Demosaic (含 AI)
@@ -408,7 +414,7 @@ namespace ISP_Comparison
                 }
                 sw.Stop();
                 moduleTimings["Demosaic"] = sw.Elapsed;
-
+                TrackMat(Output_Color);
 
                 // 6. 色彩校正
                 sw.Restart();
@@ -475,5 +481,27 @@ namespace ISP_Comparison
 
             return ErrCode;
         }
+
+        private void TrackMat(ISP_Mat mat)
+        {
+            if (mat.data == IntPtr.Zero) return;
+            if (_allocatedMats.Any(m => m.data == mat.data)) return;
+            _allocatedMats.Add(mat);
+        }
+
+        public void ReleaseLastOutputs()
+        {
+            for (int i = 0; i < _allocatedMats.Count; i++)
+            {
+                ISP_Mat mat = _allocatedMats[i];
+                if (mat.data != IntPtr.Zero)
+                {
+                    isp.FreeISPMat(ref mat);
+                }
+                _allocatedMats[i] = mat;
+            }
+            _allocatedMats.Clear();
+        }
+
     }
 }

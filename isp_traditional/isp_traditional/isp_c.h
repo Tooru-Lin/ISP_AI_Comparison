@@ -70,6 +70,18 @@ extern "C" {
         int step;  // 行步長 (bytes)
     } ISP_Mat;
 
+    extern "C" ISP_API void FreeISPMat(ISP_Mat* mat) {
+        if (!mat) return;
+        if (mat->data) {
+            delete[] mat->data;
+            mat->data = nullptr;
+        }
+        mat->rows = 0;
+        mat->cols = 0;
+        mat->channels = 0;
+        mat->type = 0;
+        mat->step = 0;
+    }
     // ========================================
     // 生命週期管理函數
     // ========================================

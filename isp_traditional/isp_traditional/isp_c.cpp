@@ -17,24 +17,30 @@ static ISP* g_isp_instance = nullptr;
 // ========================================
 // 輔助函數：cv::Mat 轉換為 ISP_Mat
 // ========================================
-static ISP_Mat* cvmat_to_isp_mat(const cv::Mat& mat) {
+
+static bool fill_isp_mat_from_cvmat(const cv::Mat& mat, ISP_Mat* out) {
+    if (!out) return false;
+    out->data = nullptr;
+    out->rows = 0;
+    out->cols = 0;
+    out->channels = 0;
+    out->type = 0;
+    out->step = 0;
+
     if (mat.empty()) {
-        return nullptr;
+        return true; // 空矩陣安全回傳，data 為 nullptr
     }
 
-    ISP_Mat* result = new ISP_Mat();
-    result->rows = mat.rows;
-    result->cols = mat.cols;
-    result->channels = mat.channels();
-    result->type = mat.type();
-    result->step = mat.step;
+    out->rows = mat.rows;
+    out->cols = mat.cols;
+    out->channels = mat.channels();
+    out->type = mat.type();
+    out->step = static_cast<int>(mat.step);
 
-    // 複製資料
-    size_t data_size = mat.step * mat.rows;
-    result->data = new unsigned char[data_size];
-    memcpy(result->data, mat.data, data_size);
-
-    return result;
+    size_t data_size = static_cast<size_t>(mat.step) * static_cast<size_t>(mat.rows);
+    out->data = new unsigned char[data_size];
+    std::memcpy(out->data, mat.data, data_size);
+    return true;
 }
 
 // ========================================
@@ -79,6 +85,8 @@ void ISP_Destroy(ISP_Context* ctx) {
         std::cerr << "Exception in ISP_Destroy: " << ex.what() << std::endl;
     }
 }
+
+
 
 // ========================================
 // 參數操作函數實現
@@ -225,8 +233,8 @@ ISP_ErrCode ISP_LoadRawWithLibRaw(
         }
 
         // 轉換 Mat
-        *cam_rgb = *cvmat_to_isp_mat(cam_rgb_mat);
-        *raw32 = *cvmat_to_isp_mat(raw32_mat);
+        fill_isp_mat_from_cvmat(cam_rgb_mat, cam_rgb);
+        fill_isp_mat_from_cvmat(raw32_mat, raw32);
 
         return ISP_OK;
     }
@@ -269,17 +277,28 @@ ISP_ErrCode ISP_Denoise_Bilateral(
     float sigmaColor,
     float sigmaSpace) {
     try {
-        if (ctx == nullptr || raw == nullptr) {
+        if (ctx == nullptr || raw == nullptr || raw->data == nullptr) {
+            return ISP_InvalidInput;
+        }
+        if (raw->rows <= 0 || raw->cols <= 0 || raw->step <= 0) {
             return ISP_InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
-        cv::Mat raw_mat = isp_mat_to_cvmat(raw);
-        cv::Mat out_mat;
+        if (isp == nullptr) {
+            return ISP_InvalidInput;
+        }
 
+        cv::Mat raw_mat = isp_mat_to_cvmat(raw);
         ISP::ErrCode ec = isp->Denoise_Bilateral(raw_mat, sigmaColor, sigmaSpace);
 
-        memcpy(raw->data, raw_mat.data, raw->step * raw->rows);
+        if (ec == ISP::ErrCode::Ok && raw_mat.data != nullptr && raw_mat.data != raw->data) {
+            size_t copy_bytes = static_cast<size_t>(raw->step) * static_cast<size_t>(raw->rows);
+            size_t mat_bytes = raw_mat.step * static_cast<size_t>(raw_mat.rows);
+            if (mat_bytes >= copy_bytes) {
+                std::memcpy(raw->data, raw_mat.data, copy_bytes);
+            }
+        }
 
         return static_cast<ISP_ErrCode>(ec);
     }
@@ -300,13 +319,19 @@ ISP_ErrCode ISP_Demosaic(
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
+        if (isp == nullptr) {
+            return ISP_InvalidInput;
+        }
+
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
         cv::Mat out_mat;
 
         ISP::ErrCode ec = isp->demosaic(raw_mat, out_mat);
 
         if (ec == ISP::ErrCode::Ok) {
-            *out_bgr32 = *cvmat_to_isp_mat(out_mat);
+            if (!fill_isp_mat_from_cvmat(out_mat, out_bgr32)) {
+                return ISP_Exception;
+            }
         }
 
         return static_cast<ISP_ErrCode>(ec);
@@ -335,7 +360,7 @@ ISP_ErrCode ISP_ColorCorrection(
         ISP::ErrCode ec = isp->colorCorrection(img_mat, ccm_mat, out_mat);
 
         if (ec == ISP::ErrCode::Ok) {
-            *out = *cvmat_to_isp_mat(out_mat);
+            fill_isp_mat_from_cvmat(out_mat, out);
         }
 
         return static_cast<ISP_ErrCode>(ec);
@@ -748,7 +773,8 @@ ISP_ErrCode ISP_AiDenoiseWithModel(
 
         auto ec = isp->aiDenoiseWithModel(raw_mat, modelPath);
         if (ec != ISP::ErrCode::Ok) return static_cast<ISP_ErrCode>(ec);
-        raw = cvmat_to_isp_mat(raw_mat);
+
+        fill_isp_mat_from_cvmat(raw_mat, raw);
         if (!raw) return ISP_Exception;
         return ISP_OK;
     }
@@ -779,7 +805,7 @@ ISP_ErrCode ISP_AiDenoise(ISP_Context* ctx, ISP_Mat* raw)
         auto ec = isp->aiDenoise(raw_mat);
         if (ec != ISP::ErrCode::Ok) return static_cast<ISP_ErrCode>(ec);
 
-        raw = cvmat_to_isp_mat(raw_mat);
+        fill_isp_mat_from_cvmat(raw_mat, raw);
         if (!raw) return ISP_Exception;
         return ISP_OK;
     }

@@ -128,7 +128,6 @@ ISP::ErrCode ISP::loadRawWithLibRaw(
             std::cout << std::endl;
         }
 
-
         // 5. 創建 16-bit Mat 並拷貝有效區域
         cv::Mat raw16(height, width, CV_16U);
         for (int y = 0; y < height; y++) {
@@ -137,45 +136,24 @@ ISP::ErrCode ISP::loadRawWithLibRaw(
                 width * sizeof(ushort));
         }
 
-
         // 6. 讀取 metadata (黑階、白階、WB係數...)
         libraw_data_t* raw = &RawProcessor.imgdata;
         black = raw->color.black;
         white = raw->color.maximum;
 
-
         // 7. 提取白平衡係數
         cam_mul.resize(4);
-        //pre_mul.resize(4);
         for (int i = 0; i < 4; i++) {
             cam_mul[i] = raw->color.cam_mul[i];
-            //pre_mul[i] = raw->color.pre_mul[i];
         }
-
-        // 8. 提取相機 RGB → XYZ 矩陣 (3x3)
-        //cam_xyz = cv::Mat(3, 3, CV_32F);
-        //for (int i = 0; i < 3; i++) {
-        //    for (int j = 0; j < 3; j++) {
-        //        cam_xyz.at<float>(i, j) = raw->color.cam_xyz[i][j];
-        //    }
-        //}
-
-        // 9. 設定 XYZ → sRGB 矩陣
-        //xyz2srgb = (cv::Mat_<float>(3, 3) <<
-        //    3.2406, -1.5372, -0.4986,
-        //    -0.9689, 1.8758, 0.0415,
-        //    0.0557, -0.2040, 1.0570);
 
         // 10. 提取相機 RGB → 相機 RGB 矩陣 (3x3)
         cam_rgb = cv::Mat(3, 3, CV_32F);
         for (int i = 0; i < 3; i++) {
             for (int j = 0; j < 3; j++) {
                 cam_rgb.at<float>(i, j) = raw->color.rgb_cam[i][j];
-                //std::cout << cam_rgb.at<float>(i, j) << " ";
             }
-            //std::cout << std::endl;
         }
-
 
         // 11. 防呆檢查
         if (raw16.empty()) {
@@ -183,45 +161,9 @@ ISP::ErrCode ISP::loadRawWithLibRaw(
             return ErrCode::EmptyImage;
         }
 
-        // 12. 轉換為 CV_32F 格式
+        // 12. 轉換為 CV_32F 格式並立即釋放 raw16 暫存
         raw16.convertTo(raw32, CV_32F);
-
-
-
-        // *******************************************************
-
-
-        //cv::Mat raw_bgr, test32F;
-
-        //test32F = (raw32 - black) / (white - black);
-        //cv::threshold(test32F, test32F, 0.0, 0.0, cv::THRESH_TOZERO);
-        //cv::threshold(test32F, test32F, 1.0, 1.0, cv::THRESH_TRUNC);
-
-        //std::vector<float> cam_mul_normalized(4);
-        //cam_mul_normalized[0] = cam_mul[0] / cam_mul[1];; // R (y=0, x=0)
-        //cam_mul_normalized[1] = cam_mul[1] / cam_mul[1];; // G (y=0, x=1)
-        //cam_mul_normalized[2] = cam_mul[3] / cam_mul[1];; // G (y=1, x=0)
-        //cam_mul_normalized[3] = cam_mul[2] / cam_mul[1];; // B (y=1, x=1)
-
-        //// 套用 AWB 增益：根據像素位置在 2x2 Bayer 模式中的位置選擇增益
-        //for (int y = 0; y < height; y++) {
-        //    float* row = test32F.ptr<float>(y);
-        //    for (int x = 0; x < width; x++) {
-        //        int idx = ((y & 1) << 1) | (x & 1);
-        //        row[x] *= cam_mul_normalized[idx];
-        //    }
-        //}
-
-        //test32F.convertTo(raw16, CV_16U, 65535.0);
-        //cv::cvtColor(raw16, raw_bgr, cv::COLOR_BayerBG2BGR);
-        //raw_bgr.convertTo(raw_bgr, CV_32F, 1.0 / 65535.0);
-
-        ////normalizeExposureByP50(raw_bgr, 0.4);
-        //showPreview(raw_bgr, "Origin", 0.5);
-
-
-
-        //// *******************************************************
+        raw16.release();
 
         return ErrCode::Ok;
     }
@@ -299,9 +241,11 @@ ISP::ErrCode ISP::applyPreMul(cv::Mat& img, const std::vector<float> pre_mul) {
 // ========================================
 ISP::ErrCode ISP::blackAndWhiteLevelCorrection(cv::Mat& raw, float black_level, float white_level) {
     try {
-        // 防呆：檢查影像是否為空
         if (raw.empty()) {
             return ErrCode::EmptyImage;
+        }
+        if (white_level <= black_level) {
+            return ErrCode::InvalidInput;
         }
 
         // 1. 轉 float 以進行除法
@@ -309,10 +253,6 @@ ISP::ErrCode ISP::blackAndWhiteLevelCorrection(cv::Mat& raw, float black_level, 
 
         // 2. 再除以 (white_level - black_level) 以 normalize 到 0~1
         raw = (raw - black_level) / (white_level - black_level);
-
-        // 3. clip 到 0~1 範圍
-        //cv::threshold(raw, raw, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
-        //cv::threshold(raw, raw, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
         return ErrCode::Ok;
     }
@@ -954,8 +894,8 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
         int outH = static_cast<int>(outDims[2]);
         int outW = static_cast<int>(outDims[3]);
 
-        if (outN < 1 || (outC != 4 && outC != 1)) {
-            std::cerr << "Model output channels not 1 or 3: " << outC << std::endl;
+        if (outN < 1 || outC != 4) {
+            std::cerr << "Model output channels not 4: " << outC << std::endl;
             return ErrCode::DenoiseFailed;
         }
 
@@ -1001,29 +941,7 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
                 row1[x * 2 + 1] = pB[x];   // (1,1) B
             }
         }
-
-        //cv::Mat merged;
-        //if (outC == 1) {
-        //    // 單通道 -> 複製成 3 通道灰階
-        //    cv::Mat gray = outChannels[0];
-        //    cv::cvtColor(gray, merged, cv::COLOR_GRAY2BGR);
-        //}
-        //else {
-        //    // 3 通道：假設輸出為 RGB，合成後轉為 BGR
-        //    cv::Mat m;
-        //    cv::merge(outChannels, m);
-        //    cv::cvtColor(m, merged, cv::COLOR_RGB2BGR);
-        //}
-
-        // Clip 確保輸出範疇在 0..1
-        //cv::threshold(merged, merged, 0.0, 0.0, cv::THRESH_TOZERO);
-        //cv::threshold(merged, merged, 1.0, 1.0, cv::THRESH_TRUNC);
-
-        //outChannels = merged;
         gammaCorrection(raw, 1.0f / 2.2f);
-
-        //cv::threshold(raw, raw, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
-        //cv::threshold(raw, raw, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
         return ErrCode::Ok;
     }
@@ -1503,6 +1421,8 @@ ISP::ErrCode ISP::showPreview(const cv::Mat& img, const std::string& title, doub
     }
 }
 
+
+
 // ========================================
 // 輔助函數：計算影像的低值和高值（1% 和 99% 分位點）
 // ========================================
@@ -1588,18 +1508,27 @@ static void CalLowHigh(const cv::Mat& img, double& lowVal, double& highVal)
 // ========================================
 static double getBiggestMean(const cv::Mat& channel, double ratio)
 {
-    cv::Mat flat = channel.reshape(1, 1);
-    std::vector<float> vals;
-    flat.copyTo(vals);
+    if (channel.empty()) return 0.0;
 
-    std::sort(vals.begin(), vals.end(), std::greater<float>());
+    cv::Mat continuous_ch = channel.isContinuous() ? channel : channel.clone();
+    const float* ptr = continuous_ch.ptr<float>(0);
+    size_t total = static_cast<size_t>(continuous_ch.total());
+    if (total == 0) return 0.0;
 
-    int count = (int)(vals.size() * ratio);
+    std::vector<float> vals(ptr, ptr + total);
+
+    size_t count = static_cast<size_t>(vals.size() * ratio);
     if (count < 1) count = 1;
+    if (count > vals.size()) count = vals.size();
+
+    // 只需把前 count 大的元素放到 vals[0 .. count - 1]
+    auto nth_it = vals.begin() + static_cast<std::ptrdiff_t>(count - 1);
+    std::nth_element(vals.begin(), nth_it, vals.end(), std::greater<float>());
 
     double sum = 0.0;
-    for (int i = 0; i < count; i++)
+    for (size_t i = 0; i < count; ++i) {
         sum += vals[i];
+    }
 
-    return sum / count;
+    return sum / static_cast<double>(count);
 }

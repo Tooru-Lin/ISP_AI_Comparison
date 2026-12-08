@@ -263,7 +263,6 @@ int main() {
     //cv::imwrite("output.png", rgb8bit);
 
 
-
     return 0;
 }
 

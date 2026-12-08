@@ -48,15 +48,18 @@ namespace ISP_Comparison
             return Attach(pb);
         }
 
+
         public void SetImage(Bitmap bmp)
         {
             var old = image;
-            image = bmp != null ? (Bitmap)bmp.Clone() : null;
-            // reset zoom and pan for new image
+            if (!ReferenceEquals(old, bmp))
+            {
+                image = bmp;
+                old?.Dispose();
+            }
             zoom = 1.0f;
             pan = Point.Empty;
             pictureBox.Invalidate();
-            old?.Dispose();
         }
 
         public void ClearImage()

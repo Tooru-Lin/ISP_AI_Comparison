@@ -191,10 +191,14 @@ namespace ISP_Comparison
             }
         }
 
+
         private void BtnMeasure1_Click(object sender, EventArgs e)
         {
             if (!EnsureImageLoaded()) return;
 
+            Dictionary<string, object> outputs = null;
+            ISP_Mat? outputColor = null;
+            ISP_Mat? outputGrey = null;
             try
             {
                 var inputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
@@ -205,12 +209,11 @@ namespace ISP_Comparison
 
                 if (mController1 == null) mController1 = new Controller();
 
-                mController1.Measure(inputs, out Dictionary<string, object> outputs);
+                mController1.Measure(inputs, out outputs);
 
                 // 取回 Output_Color / Output_Grey (channel)
-                ISP_Mat outputColor = new ISP_Mat();
-                ISP_Mat outputGrey = new ISP_Mat();
-                if (outputs.Count != 0)
+                
+                if (outputs != null && outputs.Count != 0)
                 {
                     if (outputs.TryGetValue("Output_Color", out var oc) && oc is ISP_Mat ocmat) outputColor = ocmat;
                     if (outputs.TryGetValue("Output_Grey", out var ch) && ch is ISP_Mat chmat) outputGrey = chmat;
@@ -221,17 +224,22 @@ namespace ISP_Comparison
                 }
 
                 // 顯示影像
-                if (outputColor.data != IntPtr.Zero)
-                    viewer1.SetImage(Analysis.ToBitmap(outputColor));
-                else if (outputColor.channels == 4)
-                    viewer1.SetImage(ToBitmapSelectChannel(outputColor, 1, 1.0f));
-                else
-                    viewer1.SetImage(Analysis.ToBitmap(outputGrey));
+                if (outputColor.HasValue && outputColor.Value.data != IntPtr.Zero)
+                    viewer1.SetImage(Analysis.ToBitmap(outputColor.Value));
+                else if (outputColor.HasValue && outputColor.Value.channels == 4) // 若報錯，把 channels 改成實際欄位名
+                    viewer1.SetImage(ToBitmapSelectChannel(outputColor.Value, 1, 1.0f));
+                else if (outputGrey.HasValue && outputGrey.Value.data != IntPtr.Zero)
+                    viewer1.SetImage(Analysis.ToBitmap(outputGrey.Value));
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"Error: {ex.Message}");
                 Console.WriteLine($"StackTrace: {ex.StackTrace}");
+            }
+            finally
+            {
+                // 由 Controller 統一呼叫 wrapper 的 FreeISPMat
+                mController1?.ReleaseLastOutputs();
             }
         }
 
@@ -273,6 +281,11 @@ namespace ISP_Comparison
             {
                 Console.WriteLine($"Error: {ex.Message}");
                 Console.WriteLine($"StackTrace: {ex.StackTrace}");
+            }
+            finally
+            {
+                // 由 Controller 統一呼叫 wrapper 的 FreeISPMat
+                mController2?.ReleaseLastOutputs();
             }
         }
 
