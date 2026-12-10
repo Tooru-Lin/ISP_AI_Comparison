@@ -12,6 +12,7 @@ ISP_AI_Comparison
 ## 🗂 版本更新紀錄
 | 版號 | 更新內容 | 日期 |
 |:--------|:------------|------:|
+| v0.0.15.1210 | 1. Add Linus GStreamer。<br> | 2026/12/10 |
 | v0.0.14.1208 | 1. Fix memory leaking。<br> | 2026/12/08 |
 | v0.0.13.1207 | 1. Optimize ccm and gamma applying process。<br> | 2026/12/07 |
 | v0.0.12.1207 | 1. Using CharbonnierLoss。<br> | 2026/12/07 |
