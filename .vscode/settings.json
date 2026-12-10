@@ -1,5 +1,6 @@
 {
     "editor.fontSize": 18,
     "python-envs.defaultEnvManager": "ms-python.python:system",
-    "python-envs.defaultPackageManager": "ms-python.python:pip"
+    "python-envs.defaultPackageManager": "ms-python.python:pip",
+    "cmake.sourceDirectory": "/home/tooru/Desktop/Projects/ISP_AI_Comparison/Cam"
 }
