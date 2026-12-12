@@ -12,6 +12,7 @@ ISP_AI_Comparison
 ## 🗂 版本更新紀錄
 | 版號 | 更新內容 | 日期 |
 |:--------|:------------|------:|
+| v0.0.17.1212 | 1. 新增 traditional CMakeLists。<br> | 2026/12/12 |
 | v0.0.16.1212 | 1. 新增 Measure Function 直接算整個ISP。<br> | 2026/12/12 |
 | v0.0.15.1210 | 1. Add Linus GStreamer。<br> | 2026/12/10 |
 | v0.0.14.1208 | 1. Fix memory leaking。<br> | 2026/12/08 |
