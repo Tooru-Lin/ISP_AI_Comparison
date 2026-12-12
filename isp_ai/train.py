@@ -513,7 +513,7 @@ if __name__ == "__main__":
                 calibration_data_reader=dr,
                 quant_format=ort.quantization.QuantFormat.QDQ,
                 weight_type=QuantType.QInt8,
-                activation_type=QuantType.QUInt8,
+                activation_type=QuantType.QInt8,
                 calibrate_method=CalibrationMethod.Entropy,
                 # 將模型最後輸出的節點名稱填在這裡（透過 Netron 查看最後一層 Conv 的 Name）
                 nodes_to_exclude=["Output_Conv_Node_Name_1", "Output_Conv_Node_Name_2"]

@@ -48,10 +48,13 @@ public:
     }
 
     // ----------------- Bool 參數操作 -----------------
-    void setParamBool(const std::string& key, bool value) {
-        if (bool_params.count(key))
-            bool_params[key] = value;
-        else throw std::invalid_argument("Invalid bool key");
+    ErrCode setParamBool(const std::string& key, bool value) {
+        auto it = bool_params.find(key);
+        if (it == bool_params.end()) {
+            return ErrCode::InvalidInput;
+        }
+        it->second = value;
+        return ErrCode::Ok;
     }
 
     bool getParamBool(const std::string& key) const {
@@ -61,8 +64,27 @@ public:
     }
 
     // ----------------- Enum 參數操作 -----------------
-    void setParamAWB(AWB_Method value) { enumAWB_params["AWB_Method"] = value; }
-    void setParamDenoise(Denoise_Method value) { enumDenoise_params["Denoise_Method"] = value; }
+    ErrCode setParamAWB(AWB_Method value) {
+        switch (value) {
+        case AWB_Method::Default:
+        case AWB_Method::GrayWorld:
+        case AWB_Method::WhitePoint:
+            enumAWB_params["AWB_Method"] = value;
+            return ErrCode::Ok;
+        default:
+            return ErrCode::InvalidInput;
+        }
+    }
+    ErrCode setParamDenoise(Denoise_Method value) {
+        switch (value) {
+        case Denoise_Method::Default:
+        case Denoise_Method::AI:
+            enumDenoise_params["Denoise_Method"] = value;
+            return ErrCode::Ok;
+        default:
+            return ErrCode::InvalidInput;
+        }
+    }
 
     AWB_Method getParamAWB() const { return enumAWB_params.at("AWB_Method"); }
     Denoise_Method getParamDenoise() const { return enumDenoise_params.at("Denoise_Method"); }
@@ -89,7 +111,7 @@ public:
     ErrCode demosaic(const cv::Mat& raw, cv::Mat& out_bgr32);
 
     // 色彩校正（CCM）
-    ErrCode colorCorrection(const cv::Mat& img, const cv::Mat& ccm, cv::Mat& out);
+    ErrCode colorCorrection(cv::Mat& img, const cv::Mat& ccm);
 
     // 套用 pre_mul 白平衡係數
     ErrCode applyPreMul(cv::Mat& img, const std::vector<float> pre_mul);
@@ -122,6 +144,10 @@ public:
     ErrCode aiDenoiseWithModel(cv::Mat& raw, const char* modelPath);
     // 若想先設定再呼叫：
     ErrCode aiDenoise(cv::Mat& raw);
+
+    ErrCode measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const int width, 
+        const float black, const float white, std::vector<float> cam_mul,
+        cv::Mat& ccm, const std::string ModelDir);
 
 private:
     int ImgCount = 1;

@@ -38,17 +38,16 @@ extern "C" {
     } ISP_ErrCode;
 
     // AWB よ猭猅羭
-    typedef enum {
+    typedef enum ISP_AWB_Method {
         ISP_AWB_Default = 1,
         ISP_AWB_GrayWorld = 2,
         ISP_AWB_WhitePoint = 3
     } ISP_AWB_Method;
 
-    // Demosaic よ猭猅羭
-    typedef enum {
-        ISP_Demosaic_CCM = 1,
-        ISP_Demosaic_AI = 2
-    } ISP_Demosaic_Method;
+    typedef enum ISP_Denoise_Method {
+        ISP_Denoise_Default = 1,
+        ISP_Denoise_AI = 2
+    } ISP_Denoise_Method;
 
     // ========================================
     // ISP 紇钩矪瞶ゅ挡篶砰
@@ -96,24 +95,14 @@ extern "C" {
     // 把计巨ㄧ计
     // ========================================
 
-    //// 砞﹚ガ焊把计
-    //ISP_API ISP_ErrCode ISP_SetParamBool(ISP_Context* ctx, const char* key, int value);
+    /* 砞﹚ Bool 把计ㄒ "DoAWB", "DoDenoise", "DoCCM" 单 */
+    ISP_ErrCode ISP_SetParamBool(ISP_Context* ctx, const char* key, bool value);
 
-    //// 眔ガ焊把计
-    //ISP_API int ISP_GetParamBool(ISP_Context* ctx, const char* key);
+    /* 砞﹚ AWB よ猭 */
+    ISP_ErrCode ISP_SetParamAWB(ISP_Context* ctx, ISP_AWB_Method method);
 
-    //// 砞﹚ AWB よ猭
-    //ISP_API ISP_ErrCode ISP_SetParamAWB(ISP_Context* ctx, ISP_AWB_Method method);
-
-    //// 眔 AWB よ猭
-    //ISP_API ISP_AWB_Method ISP_GetParamAWB(ISP_Context* ctx);
-
-    //// 砞﹚ Demosaic よ猭
-    //ISP_API ISP_ErrCode ISP_SetParamDemosaic(ISP_Context* ctx, ISP_Demosaic_Method method);
-
-    //// 眔 Demosaic よ猭
-    //ISP_API ISP_Demosaic_Method ISP_GetParamDemosaic(ISP_Context* ctx);
-
+    /* 砞﹚ Denoise よ猭 */
+    ISP_ErrCode ISP_SetParamDenoise(ISP_Context* ctx, ISP_Denoise_Method method);
     // ========================================
     // 紇钩矪瞶ㄧ计
     // ========================================
@@ -265,6 +254,18 @@ extern "C" {
         ISP_Context* ctx,
         ISP_Mat* raw);
 
+    ISP_ErrCode ISP_Measure(
+        ISP_Context* ctx,
+        ISP_Mat* raw,
+        ISP_Mat* out_bgr32,
+        const int width,
+        const int height,
+        const int black,
+        const int white,
+        const float* cam_mul,
+        ISP_Mat* ccm,
+        const char* modelPath
+    );
 #ifdef __cplusplus
 }
 #endif

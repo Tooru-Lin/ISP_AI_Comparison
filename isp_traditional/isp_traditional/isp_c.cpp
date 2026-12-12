@@ -56,6 +56,31 @@ static cv::Mat isp_mat_to_cvmat(ISP_Mat* isp_mat) {
     return result;
 }
 
+ISP* get_isp_instance(ISP_Context* ctx) {
+    if (ctx == nullptr || ctx->isp_instance == nullptr) {
+        return nullptr;
+    }
+    return reinterpret_cast<ISP*>(ctx->isp_instance);
+}
+
+ISP::AWB_Method to_cpp_awb_method(ISP_AWB_Method method) {
+    switch (method) {
+    case ISP_AWB_Default:    return ISP::AWB_Method::Default;
+    case ISP_AWB_GrayWorld:  return ISP::AWB_Method::GrayWorld;
+    case ISP_AWB_WhitePoint: return ISP::AWB_Method::WhitePoint;
+    default:
+        throw std::invalid_argument("Invalid ISP_AWB_Method");
+    }
+}
+
+ISP::Denoise_Method to_cpp_denoise_method(ISP_Denoise_Method method) {
+    switch (method) {
+    case ISP_Denoise_Default: return ISP::Denoise_Method::Default;
+    case ISP_Denoise_AI:      return ISP::Denoise_Method::AI;
+    default:
+        throw std::invalid_argument("Invalid ISP_Denoise_Method");
+    }
+}
 // ========================================
 // 生命週期管理函數實現
 // ========================================
@@ -92,98 +117,66 @@ void ISP_Destroy(ISP_Context* ctx) {
 // 參數操作函數實現
 // ========================================
 
-//ISP_ErrCode ISP_SetParamBool(ISP_Context* ctx, const char* key, int value) {
-//    try {
-//        if (ctx == nullptr || key == nullptr) {
-//            return ISP_InvalidInput;
-//        }
-//
-//        ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
-//        isp->setParamBool(key, value != 0);
-//        return ISP_OK;
-//    }
-//    catch (const std::exception& ex) {
-//        std::cerr << "Exception in ISP_SetParamBool: " << ex.what() << std::endl;
-//        return ISP_Exception;
-//    }
-//}
-//
-//int ISP_GetParamBool(ISP_Context* ctx, const char* key) {
-//    try {
-//        if (ctx == nullptr || key == nullptr) {
-//            return 0;
-//        }
-//
-//        ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
-//        return isp->getParamBool(key) ? 1 : 0;
-//    }
-//    catch (const std::exception& ex) {
-//        std::cerr << "Exception in ISP_GetParamBool: " << ex.what() << std::endl;
-//        return 0;
-//    }
-//}
-//
-//ISP_ErrCode ISP_SetParamAWB(ISP_Context* ctx, ISP_AWB_Method method) {
-//    try {
-//        if (ctx == nullptr) {
-//            return ISP_InvalidInput;
-//        }
-//
-//        ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
-//        isp->setParamAWB(static_cast<ISP::AWB_Method>(method));
-//        return ISP_OK;
-//    }
-//    catch (const std::exception& ex) {
-//        std::cerr << "Exception in ISP_SetParamAWB: " << ex.what() << std::endl;
-//        return ISP_Exception;
-//    }
-//}
-//
-//ISP_AWB_Method ISP_GetParamAWB(ISP_Context* ctx) {
-//    try {
-//        if (ctx == nullptr) {
-//            return ISP_AWB_Default;
-//        }
-//
-//        ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
-//        return static_cast<ISP_AWB_Method>(isp->getParamAWB());
-//    }
-//    catch (const std::exception& ex) {
-//        std::cerr << "Exception in ISP_GetParamAWB: " << ex.what() << std::endl;
-//        return ISP_AWB_Default;
-//    }
-//}
-//
-//ISP_ErrCode ISP_SetParamDemosaic(ISP_Context* ctx, ISP_Demosaic_Method method) {
-//    try {
-//        if (ctx == nullptr) {
-//            return ISP_InvalidInput;
-//        }
-//
-//        ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
-//        isp->setParamDemosaic(static_cast<ISP::Denoise_Method>(method));
-//        return ISP_OK;
-//    }
-//    catch (const std::exception& ex) {
-//        std::cerr << "Exception in ISP_SetParamDemosaic: " << ex.what() << std::endl;
-//        return ISP_Exception;
-//    }
-//}
-//
-//ISP_Demosaic_Method ISP_GetParamDemosaic(ISP_Context* ctx) {
-//    try {
-//        if (ctx == nullptr) {
-//            return ISP_Demosaic_CCM;
-//        }
-//
-//        ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
-//        return static_cast<ISP_Demosaic_Method>(isp->getParamDemosaic());
-//    }
-//    catch (const std::exception& ex) {
-//        std::cerr << "Exception in ISP_GetParamDemosaic: " << ex.what() << std::endl;
-//        return ISP_Demosaic_CCM;
-//    }
-//}
+ISP_ErrCode ISP_SetParamBool(ISP_Context* ctx, const char* key, bool value) {
+    try {
+        ISP* isp = get_isp_instance(ctx);
+        if (isp == nullptr || key == nullptr || key[0] == '\0') {
+            return ISP_InvalidInput;
+        }
+
+        ISP::ErrCode ec = isp->setParamBool(std::string(key), value);
+        return static_cast<ISP_ErrCode>(ec);
+    }
+    catch (const std::invalid_argument& ex) {
+        std::cerr << "Invalid argument in ISP_SetParamBool (" << (key ? key : "")
+            << "): " << ex.what() << std::endl;
+        return ISP_InvalidInput;
+    }
+    catch (const std::exception& ex) {
+        std::cerr << "Exception in ISP_SetParamBool: " << ex.what() << std::endl;
+        return ISP_Exception;
+    }
+}
+
+ISP_ErrCode ISP_SetParamAWB(ISP_Context* ctx, ISP_AWB_Method method) {
+    try {
+        ISP* isp = get_isp_instance(ctx);
+        if (isp == nullptr) {
+            return ISP_InvalidInput;
+        }
+
+        ISP::ErrCode ec = isp->setParamAWB(to_cpp_awb_method(method));
+        return static_cast<ISP_ErrCode>(ec);
+    }
+    catch (const std::invalid_argument& ex) {
+        std::cerr << "Invalid argument in ISP_SetParamAWB: " << ex.what() << std::endl;
+        return ISP_InvalidInput;
+    }
+    catch (const std::exception& ex) {
+        std::cerr << "Exception in ISP_SetParamAWB: " << ex.what() << std::endl;
+        return ISP_Exception;
+    }
+}
+
+ISP_ErrCode ISP_SetParamDenoise(ISP_Context* ctx, ISP_Denoise_Method method) {
+    try {
+        ISP* isp = get_isp_instance(ctx);
+        if (isp == nullptr) {
+            return ISP_InvalidInput;
+        }
+
+        ISP::ErrCode ec = isp->setParamDenoise(to_cpp_denoise_method(method));
+        return static_cast<ISP_ErrCode>(ec);
+    }
+    catch (const std::invalid_argument& ex) {
+        std::cerr << "Invalid argument in ISP_SetParamDenoise: " << ex.what() << std::endl;
+        return ISP_InvalidInput;
+    }
+    catch (const std::exception& ex) {
+        std::cerr << "Exception in ISP_SetParamDenoise: " << ex.what() << std::endl;
+        return ISP_Exception;
+    }
+}
 
 // ========================================
 // 影像處理函數實現
@@ -355,12 +348,11 @@ ISP_ErrCode ISP_ColorCorrection(
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         cv::Mat img_mat = isp_mat_to_cvmat(img);
         cv::Mat ccm_mat = isp_mat_to_cvmat(ccm);
-        cv::Mat out_mat;
 
-        ISP::ErrCode ec = isp->colorCorrection(img_mat, ccm_mat, out_mat);
+        ISP::ErrCode ec = isp->colorCorrection(img_mat, ccm_mat);
 
         if (ec == ISP::ErrCode::Ok) {
-            fill_isp_mat_from_cvmat(out_mat, out);
+            fill_isp_mat_from_cvmat(img_mat, out);
         }
 
         return static_cast<ISP_ErrCode>(ec);
@@ -810,4 +802,67 @@ ISP_ErrCode ISP_AiDenoise(ISP_Context* ctx, ISP_Mat* raw)
         return ISP_OK;
     }
     catch (...) { return ISP_Exception; }
+}
+
+
+
+ISP_ErrCode ISP_Measure(
+    ISP_Context* ctx,
+    ISP_Mat* raw,
+    ISP_Mat* out_bgr32,
+    const int width,
+    const int height,
+    const int black,
+    const int white,
+    const float cam_mul[3],
+    ISP_Mat* ccm,
+    const char* modelPath
+    ) {
+    try {
+        if (ctx == nullptr || raw == nullptr || out_bgr32 == nullptr) {
+            return ISP_InvalidInput;
+        }
+        if (width <= 0 || height <= 0 || black < 0 || white <= black) {
+            return ISP_InvalidInput;
+        }
+        if (cam_mul == nullptr) {
+            return ISP_InvalidInput;
+        }
+        std::vector<float> cam_mul_vec(cam_mul, cam_mul + 3);
+        
+        ISP* isp = get_isp_instance(ctx);
+        if (isp == nullptr) {
+            return ISP_InvalidInput;
+        }
+
+        cv::Mat raw_mat = isp_mat_to_cvmat(raw);
+        if (raw_mat.empty()) {
+            return ISP_InvalidInput;
+        }
+
+        cv::Mat ccm_mat;
+        if (ccm != nullptr) {
+            ccm_mat = isp_mat_to_cvmat(ccm);
+        }
+
+        cv::Mat out_mat;
+        ISP::ErrCode ec = isp->measure(
+            raw_mat, out_mat, height, width, black, white,
+            cam_mul_vec, ccm_mat, modelPath
+        );
+
+        if (ec != ISP::ErrCode::Ok) {
+            return static_cast<ISP_ErrCode>(ec);
+        }
+        if (ec == ISP::ErrCode::Ok) {
+            if (out_mat.empty() || !fill_isp_mat_from_cvmat(out_mat, out_bgr32)) {
+                return ISP_Exception;
+            }
+        }
+        return static_cast<ISP_ErrCode>(ec);
+    }
+    catch (const std::exception& ex) {
+        std::cerr << "Exception in ISP_Measure: " << ex.what() << std::endl;
+        return ISP_Exception;
+    }
 }

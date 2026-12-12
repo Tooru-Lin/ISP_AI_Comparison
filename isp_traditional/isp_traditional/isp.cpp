@@ -977,7 +977,7 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
 //   - ErrCode::Exception 例外發生
 //   - ErrCode::Unknown 未知錯誤
 // ========================================
-ISP::ErrCode ISP::colorCorrection(const cv::Mat& img, const cv::Mat& ccm, cv::Mat& out) {
+ISP::ErrCode ISP::colorCorrection(cv::Mat& img, const cv::Mat& ccm) {
     try {
         if (img.empty()) {
             return ErrCode::EmptyImage;
@@ -989,45 +989,32 @@ ISP::ErrCode ISP::colorCorrection(const cv::Mat& img, const cv::Mat& ccm, cv::Ma
             return ErrCode::InvalidInput;
         }
 
-        // 1. 轉換為 32F 浮點數（若原本就是則直接複製參考）
-        cv::Mat tmp;
-        img.convertTo(tmp, CV_32F);
+        // 1. 直接轉為 32F 並原地覆蓋 img（若原本就是 CV_32F，OpenCV 會直接共用資料）
+        img.convertTo(img, CV_32F);
 
-        // 2. 為了對應 OpenCV 的 BGR 記憶體排列，我們在數學上對調 CCM 的行列
-        // 這樣做可以直接省掉前後兩次昂貴的 cv::cvtColor 全圖掃描！
-        cv::Mat bgr_ccm = cv::Mat::zeros(3, 3, CV_32F);
-
-        // 取得原 ccm 的指標
-        const float* src_m = ccm.ptr<float>();
-        // 若 ccm 是 double 型態，也可以相容轉型
-        // 這裡以 CV_32F 為主，若 ccm 可能為 CV_64F 可自行用 ccm.at<double>(r, c)
-
-        // 矩陣重排公式（將 RGB CCM 轉為 BGR 專用 CCM）
+        // 2. 矩陣重排公式（將 RGB CCM 轉為 BGR 專用 CCM）
         auto get_val = [&](int r, int c) {
             if (ccm.type() == CV_64F) return static_cast<float>(ccm.at<double>(r, c));
             return ccm.at<float>(r, c);
             };
 
-        // BGR 矩陣對應置換
         float m00 = get_val(0, 0), m01 = get_val(0, 1), m02 = get_val(0, 2);
         float m10 = get_val(1, 0), m11 = get_val(1, 1), m12 = get_val(1, 2);
         float m20 = get_val(2, 0), m21 = get_val(2, 1), m22 = get_val(2, 2);
 
-        // 對應 BGR 順序的重組矩陣
         cv::Matx33f adjusted_ccm(
-            m22, m21, m20,  // 对应 B 通道
-            m12, m11, m10,  // 对应 G 通道
-            m02, m01, m00   // 对应 R 通道
+            m22, m21, m20,  // 對應 B 通道
+            m12, m11, m10,  // 對應 G 通道
+            m02, m01, m00   // 對應 R 通道
         );
 
-        // 3. 直接對 BGR 影像做 transform，全圖只需要跑這一次！
-        cv::transform(tmp, tmp, adjusted_ccm);
+        // 3. 直接對 img 做 transform，原地覆蓋
+        cv::transform(img, img, adjusted_ccm);
 
         // 4. 夾取範圍 [0.0, 1.0]（若需要可打開）
-        // cv::threshold(tmp, tmp, 0.0, 0.0, cv::THRESH_TOZERO);
-        // cv::threshold(tmp, tmp, 1.0, 1.0, cv::THRESH_TRUNC);
+        // cv::threshold(img, img, 0.0, 0.0, cv::THRESH_TOZERO);
+        // cv::threshold(img, img, 1.0, 1.0, cv::THRESH_TRUNC);
 
-        out = tmp;
         return ErrCode::Ok;
     }
     catch (const std::exception& ex) {
@@ -1531,4 +1518,188 @@ static double getBiggestMean(const cv::Mat& channel, double ratio)
     }
 
     return sum / static_cast<double>(count);
+}
+
+
+ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const int width, 
+    const float black, const float white, const std::vector<float> cam_mul, cv::Mat& cam_rgb, const std::string ModelDir)
+{
+    ISP::ErrCode ec = ISP::ErrCode::Ok;
+    //......................................................................................................//
+
+    // 白電平校正
+    if (ISP::bool_params["DoWhiteBlackLevel"] && !raw32.empty())
+    {
+        ec = ISP::blackAndWhiteLevelCorrection(raw32, black, white);
+        if (ec != ISP::ErrCode::Ok) {
+            std::cerr << "blackAndWhiteLevelCorrection failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+            return ec;
+        }
+    }
+    //......................................................................................................//
+    // 白平衡
+
+    if (ISP::bool_params["DoAWB"] && !raw32.empty())
+    {
+        double gain_R = 1;
+        double gain_G = 1;
+        double gain_B = 1;
+
+        ISP::AWB_Method Method = getParamAWB();
+        switch (Method)
+        {
+        case ISP::AWB_Method::Default:
+        {
+            float g_ref = (cam_mul[1] > 0.0f) ? cam_mul[1] : 1.0f;
+
+            std::vector<float> gains(4);
+            gain_R = cam_mul[0] / g_ref; // R Gain
+            gain_G = 1.0f;               // G1 Gain
+            gain_B = cam_mul[2] / g_ref; // B Gain
+
+            ec = applyAWBGain(raw32, height, width, gain_R, gain_G, gain_B);
+            if (ec != ISP::ErrCode::Ok) {
+                std::cerr << "applyAWBGain failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+                return ec;
+            }
+
+        }
+        break;
+        case ISP::AWB_Method::GrayWorld:
+        {
+            ec = calAWBGain_GrayWorld(raw32, gain_R, gain_G, gain_B);
+            if (ec == ISP::ErrCode::Ok) {
+                // 套用 RBG Gain 
+                ec = ISP::applyAWBGain(raw32, height, width, gain_R, gain_G, gain_B);
+                if (ec != ISP::ErrCode::Ok) {
+                    std::cerr << "applyAWBGain failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+                    return ec;
+                }
+            }
+            else {
+                std::cerr << "calAWBGain_GrayWorld failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+                return ec;
+            }
+        }
+        break;
+
+        case ISP::AWB_Method::WhitePoint:
+        {
+            ec = ISP::calAWBGain_WhitePatch(raw32, gain_R, gain_G, gain_B);
+            if (ec == ISP::ErrCode::Ok) {
+                // 套用 RBG Gain 
+                ec = ISP::applyAWBGain(raw32, height, width, gain_R, gain_G, gain_B);
+                if (ec != ISP::ErrCode::Ok)
+                {
+                    std::cerr << "applyAWBGain failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+                    return ec;
+                }
+            }
+            else {
+                std::cerr << "calAWBGain_WhitePatch failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+                return ec;
+            }
+        }
+        break;
+        default:
+            break;
+        }
+    }
+    
+
+    //......................................................................................................//
+    ec = ISP::normalizeExposureByP50_RGGB(raw32, 0.18);
+    if (ec != ISP::ErrCode::Ok) {
+        std::cerr << "calExposureGainByP50_RGGB failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+    }
+    //......................................................................................................//
+
+    if (ISP::bool_params["DoDenoise"] && !raw32.empty())
+    {
+        ISP::Denoise_Method Method = getParamDenoise();
+        switch (Method)
+        {
+        case ISP::Denoise_Method::Default:
+        {
+            ec = ISP::Denoise_Bilateral(raw32);
+            if (ec != ISP::ErrCode::Ok) {
+                std::cerr << "Denoise failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+                return ec;
+            }
+        }
+        break;
+        case ISP::Denoise_Method::AI:
+        {
+            // 使用標準 C++ 字串拼接，並檢查檔案是否存在
+            std::string modelPath = ModelDir + "/model_raw.onnx";
+            std::ifstream mf(modelPath.c_str());
+            if (!mf.good()) {
+                std::cerr << "AI model not found: " << modelPath << std::endl;
+                return ISP::ErrCode::DemosaicFailed;
+            }
+            mf.close();
+
+            ec = ISP::aiDenoiseWithModel(raw32, modelPath.c_str());
+            if (ec != ISP::ErrCode::Ok) {
+                std::cerr << "Denoise failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+                return ec;
+            }
+        }
+        break;
+
+        }
+    }
+
+    //......................................................................................................//
+
+    // 去馬賽克 (Demosaic)
+    if (ISP::bool_params["DoDemosaic"] && !raw32.empty())
+    {
+        ec = ISP::demosaic(raw32, bgr32);
+        if (ec != ISP::ErrCode::Ok) {
+            std::cerr << "Demosaic failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+            return ec;
+        }
+    }
+    
+
+    //......................................................................................................//
+
+
+    // 色彩校正
+    if (ISP::bool_params["DoCCM"] && !bgr32.empty())
+    {
+        ec = ISP::colorCorrection(bgr32, cam_rgb);
+        if (ec != ISP::ErrCode::Ok) {
+            std::cerr << "Color correction failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+            return ec;
+        }
+    }
+
+    //......................................................................................................//
+
+
+    // 色調映射
+    if (ISP::bool_params["DoGamma"] && !bgr32.empty())
+    {
+        ec = ISP::gammaCorrection(bgr32, 2.2f);
+        if (ec != ISP::ErrCode::Ok) {
+            std::cerr << "gammaCorrection failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+            return ec;
+        }
+    }
+
+    //......................................................................................................//
+
+    // 銳化
+    if (ISP::bool_params["DoSharpen"] && !bgr32.empty())
+    {
+        ec = ISP::sharpening(bgr32, 0.5);
+        if (ec != ISP::ErrCode::Ok) {
+            std::cerr << "sharpening failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+            return ec;
+        }
+    }
+    cv::threshold(bgr32, bgr32, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
+    cv::threshold(bgr32, bgr32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 }

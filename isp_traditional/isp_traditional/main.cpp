@@ -45,6 +45,35 @@ int main() {
         return -1;
     }
 
+
+    // 1. 設定各階段開關（依需求調整 true / false）
+    if (isp.setParamBool("DoWhiteBlackLevel", true) != ISP::ErrCode::Ok ||
+        isp.setParamBool("DoAWB", true) != ISP::ErrCode::Ok ||
+        isp.setParamBool("DoDenoise", true) != ISP::ErrCode::Ok ||
+        isp.setParamBool("DoDemosaic", true) != ISP::ErrCode::Ok ||
+        isp.setParamBool("DoCCM", true) != ISP::ErrCode::Ok ||
+        isp.setParamBool("DoGamma", true) != ISP::ErrCode::Ok ||
+        isp.setParamBool("DoSharpen", true) != ISP::ErrCode::Ok) {
+        std::cerr << "Failed to configure ISP bool parameters." << std::endl;
+        return -1;
+    }
+
+    // 2. 設定 AWB 與 Denoise 方法
+    if (isp.setParamAWB(ISP::AWB_Method::Default) != ISP::ErrCode::Ok ||
+        isp.setParamDenoise(ISP::Denoise_Method::AI) != ISP::ErrCode::Ok) {
+        std::cerr << "Failed to configure ISP method parameters." << std::endl;
+        return -1;
+    }
+
+    cv::Mat test_bgr32;
+    isp.measure(raw32, test_bgr32, height, width, black, white, cam_mul, cam_rgb, ModelDir);
+
+    isp.showPreview(test_bgr32, "White Level Normalization", 0.5);
+
+
+
+
+
     // raw32 已為 CV_32F
     // 原 raw
     double scale = 0.5;
@@ -198,9 +227,8 @@ int main() {
         printMat(cam_rgb, "cam_rgb");
 
         cv::Mat bgr32_cc;
-        ec = isp.colorCorrection(bgr32, cam_rgb, bgr32_cc);
+        ec = isp.colorCorrection(bgr32, cam_rgb);
         if (ec == ISP::ErrCode::Ok) {
-            bgr32 = bgr32_cc;
             isp.showPreview(bgr32, "Color Correction", scale);
         }
         else {
