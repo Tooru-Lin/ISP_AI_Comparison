@@ -1,3 +1,6 @@
 {
-    "cmake.sourceDirectory": "/home/tooru/Desktop/Projects/ISP_AI_Comparison/Cam/CamController"
+    "cmake.sourceDirectory": "${workspaceFolder}",
+    "cmake.buildDirectory": "${workspaceFolder}/build",
+    "cmake.configureOnOpen": false,
+    "files.autoSave": "afterDelay"
 }
