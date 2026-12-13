@@ -12,6 +12,7 @@ ISP_AI_Comparison
 ## 🗂 版本更新紀錄
 | 版號 | 更新內容 | 日期 |
 |:--------|:------------|------:|
+| v0.0.21.1213 | 1. Sucessfully Run Dummy ISP in Cam<br> | 2026/12/13 |
 | v0.0.20.1213 | 1. Fix modelPath problem<br> | 2026/12/13 |
 | v0.0.19.1213 | 1. Add Cam Dummy ISP<br> | 2026/12/13 |
 | v0.0.18.1212 | 1. Fix missing return in measure function。<br> | 2026/12/12 |

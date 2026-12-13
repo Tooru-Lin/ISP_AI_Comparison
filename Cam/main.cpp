@@ -25,7 +25,7 @@ int main() {
     const int black = 0;
     const int white = 65535;
     const float cam_mul[3] = {1.0f, 1.0f, 1.0f};
-    const char* modelPath = "../";
+    const char* modelPath = "../model_raw.onnx";
 
     // 1. 建立 ISP 上下文
     ISP_Context* ctx = ISP_Create();
