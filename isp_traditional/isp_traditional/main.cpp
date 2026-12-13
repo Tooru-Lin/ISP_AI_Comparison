@@ -20,7 +20,7 @@ int main() {
     //std::string path = "C:/Users/eevo1/OneDrive/Desktop/ISP_AI_Comparison/data/raw/Sony/Sony/long/00001_00_10s.ARW";
 
     // 模型所在資料夾 (請根據實際路徑調整)
-    std::string ModelDir = ".";
+    std::string modelPath = "./model_raw.onnx";
 
 
     ISP isp; // stack 上創建，呼叫建構子
@@ -66,7 +66,7 @@ int main() {
     }
 
     cv::Mat test_bgr32;
-    isp.measure(raw32, test_bgr32, height, width, black, white, cam_mul, cam_rgb, ModelDir);
+    isp.measure(raw32, test_bgr32, height, width, black, white, cam_mul, cam_rgb, modelPath);
 
     isp.showPreview(test_bgr32, "White Level Normalization", 0.5);
 
@@ -185,7 +185,7 @@ int main() {
     else if (isp.getParamBool("DoDenoise") && isp.getParamDenoise() == ISP::Denoise_Method::AI)
     {
         // 使用標準 C++ 字串拼接，並檢查檔案是否存在
-        std::string modelPath = ModelDir + "/model_raw.onnx";
+        std::string modelPath = "./model_raw.onnx";
         std::ifstream mf(modelPath.c_str());
         if (!mf.good()) {
             std::cerr << "AI model not found: " << modelPath << std::endl;

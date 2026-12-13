@@ -1522,7 +1522,7 @@ static double getBiggestMean(const cv::Mat& channel, double ratio)
 
 
 ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const int width, 
-    const float black, const float white, const std::vector<float> cam_mul, cv::Mat& cam_rgb, const std::string ModelDir)
+    const float black, const float white, const std::vector<float> cam_mul, cv::Mat& cam_rgb, const std::string modelPath)
 {
     ISP::ErrCode ec = ISP::ErrCode::Ok;
     //......................................................................................................//
@@ -1631,7 +1631,6 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
         case ISP::Denoise_Method::AI:
         {
             // 使用標準 C++ 字串拼接，並檢查檔案是否存在
-            std::string modelPath = ModelDir + "/model_raw.onnx";
             std::ifstream mf(modelPath.c_str());
             if (!mf.good()) {
                 std::cerr << "AI model not found: " << modelPath << std::endl;
