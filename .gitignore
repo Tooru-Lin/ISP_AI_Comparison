@@ -32,3 +32,23 @@ runs/
 *.swp
 *.DS_Store
 Thumbs.db
+
+# Images (避免測試圖、RAW 檔與輸出影像被 commit/push)
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.tif
+*.tiff
+*.webp
+*.raw
+*.dng
+*.cr2
+*.cr3
+*.nef
+*.arw
+*.orf
+*.rw2
+*.pef
+*.srw
+*.onnx

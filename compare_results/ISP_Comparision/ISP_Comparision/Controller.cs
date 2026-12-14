@@ -422,7 +422,7 @@ namespace ISP_Comparison
                 switch (obj)
                 {
                     case enumColorCorrection.Default:
-                        ISP_ErrCode colorEc = isp.ColorCorrection(ref Output_Color, ref cam_rgb, out Output_Color);
+                        ISP_ErrCode colorEc = isp.ColorCorrection(ref Output_Color, ref cam_rgb);
                         if (colorEc != ISP_ErrCode.Ok) { ErrMsg = $"Color correction failed: {colorEc}"; }
                         break;
                 }

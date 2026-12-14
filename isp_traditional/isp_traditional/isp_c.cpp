@@ -17,31 +17,62 @@ static ISP* g_isp_instance = nullptr;
 // ========================================
 // 輔助函數：cv::Mat 轉換為 ISP_Mat
 // ========================================
+static void free_isp_mat_data(ISP_Mat* mat) {
+    if (mat != nullptr && mat->data != nullptr) {
+        delete[] mat->data;
+        mat->data = nullptr;
+    }
+    if (mat != nullptr) {
+        mat->rows = 0;
+        mat->cols = 0;
+        mat->channels = 0;
+        mat->type = 0;
+        mat->step = 0;
+    }
+}
 
-static bool fill_isp_mat_from_cvmat(const cv::Mat& mat, ISP_Mat* out) {
-    if (!out) return false;
-    out->data = nullptr;
-    out->rows = 0;
-    out->cols = 0;
-    out->channels = 0;
-    out->type = 0;
-    out->step = 0;
+static void set_isp_mat_metadata(ISP_Mat* out, const cv::Mat& mat) {
+    if (!out) return;
 
     if (mat.empty()) {
-        return true; // 空矩陣安全回傳，data 為 nullptr
+        out->rows = 0;
+        out->cols = 0;
+        out->channels = 0;
+        out->type = 0;
+        out->step = 0;
+        return;
     }
 
     out->rows = mat.rows;
     out->cols = mat.cols;
     out->channels = mat.channels();
     out->type = mat.type();
-    out->step = static_cast<int>(mat.step);
+    out->step = static_cast<int>(mat.elemSize() * static_cast<size_t>(mat.cols));
+}
 
-    size_t data_size = static_cast<size_t>(mat.step) * static_cast<size_t>(mat.rows);
+static bool fill_isp_mat_from_cvmat(const cv::Mat& mat, ISP_Mat* out) {
+    if (!out) return false;
+
+    out->data = nullptr;
+    set_isp_mat_metadata(out, cv::Mat()); // 先歸零 metadata
+
+    if (mat.empty()) {
+        return true; // 空矩陣安全回傳，data 為 nullptr
+    }
+
+    cv::Mat src = mat.isContinuous() ? mat : mat.clone();
+    set_isp_mat_metadata(out, src);
+
+    const size_t data_size = static_cast<size_t>(out->step) * static_cast<size_t>(out->rows);
+    if (data_size == 0) {
+        return true;
+    }
+
     out->data = new unsigned char[data_size];
-    std::memcpy(out->data, mat.data, data_size);
+    std::memcpy(out->data, src.data, data_size);
     return true;
 }
+
 
 // ========================================
 // 輔助函數：ISP_Mat 轉換為 cv::Mat
@@ -338,21 +369,29 @@ ISP_ErrCode ISP_Demosaic(
 ISP_ErrCode ISP_ColorCorrection(
     ISP_Context* ctx,
     ISP_Mat* img,
-    ISP_Mat* ccm,
-    ISP_Mat* out) {
+    ISP_Mat* ccm) {
     try {
-        if (ctx == nullptr || img == nullptr || ccm == nullptr || out == nullptr) {
+        if (ctx == nullptr || img == nullptr || ccm == nullptr) {
             return ISP_InvalidInput;
         }
 
-        ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
+        ISP* isp = get_isp_instance(ctx);
+        if (isp == nullptr) {
+            return ISP_InvalidInput;
+        }
+
         cv::Mat img_mat = isp_mat_to_cvmat(img);
         cv::Mat ccm_mat = isp_mat_to_cvmat(ccm);
+        if (img_mat.empty() || ccm_mat.empty()) {
+            return ISP_InvalidInput;
+        }
 
         ISP::ErrCode ec = isp->colorCorrection(img_mat, ccm_mat);
 
+        
         if (ec == ISP::ErrCode::Ok) {
-            fill_isp_mat_from_cvmat(img_mat, out);
+            // 若 colorCorrection 是原地修改 img_mat，只同步 metadata，不覆寫 img->data
+            set_isp_mat_metadata(img, img_mat);
         }
 
         return static_cast<ISP_ErrCode>(ec);
@@ -662,6 +701,8 @@ static ISP_Mat MatrixMultiply(const ISP_Mat& mat1, const ISP_Mat& mat2)
     cv::Mat result = m1 * m2;
 
     // 轉換回 ISP_Mat
+
+
     ISP_Mat isp_result;
     isp_result.rows = result.rows;
     isp_result.cols = result.cols;
@@ -762,12 +803,28 @@ ISP_ErrCode ISP_AiDenoiseWithModel(
         if (!isp) return ISP_InvalidInput;
 
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
+        if (raw_mat.empty()) return ISP_InvalidInput;
+
+        const unsigned char* old_data = raw->data;
 
         auto ec = isp->aiDenoiseWithModel(raw_mat, modelPath);
         if (ec != ISP::ErrCode::Ok) return static_cast<ISP_ErrCode>(ec);
 
-        fill_isp_mat_from_cvmat(raw_mat, raw);
-        if (!raw) return ISP_Exception;
+        if (raw_mat.data == old_data) {
+            // 原地修改：保留原指標，僅更新欄位資訊
+            set_isp_mat_metadata(raw, raw_mat);
+        }
+        else {
+            // 內部重新配置了新緩衝區：先釋放舊的再填入新的（需搭配 C++ 端釋放函式回收）
+            if (raw->data != nullptr) {
+                delete[] raw->data;
+                raw->data = nullptr;
+            }
+            if (!fill_isp_mat_from_cvmat(raw_mat, raw)) {
+                return ISP_Exception;
+            }
+        }
+
         return ISP_OK;
     }
     catch (...) { return ISP_Exception; }
@@ -794,11 +851,26 @@ ISP_ErrCode ISP_AiDenoise(ISP_Context* ctx, ISP_Mat* raw)
         if (!isp) return ISP_InvalidInput;
 
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
+        if (raw_mat.empty()) return ISP_InvalidInput;
+
+        const unsigned char* old_data = raw->data;
+
         auto ec = isp->aiDenoise(raw_mat);
         if (ec != ISP::ErrCode::Ok) return static_cast<ISP_ErrCode>(ec);
 
-        fill_isp_mat_from_cvmat(raw_mat, raw);
-        if (!raw) return ISP_Exception;
+        if (raw_mat.data == old_data) {
+            set_isp_mat_metadata(raw, raw_mat);
+        }
+        else {
+            if (raw->data != nullptr) {
+                delete[] raw->data;
+                raw->data = nullptr;
+            }
+            if (!fill_isp_mat_from_cvmat(raw_mat, raw)) {
+                return ISP_Exception;
+            }
+        }
+
         return ISP_OK;
     }
     catch (...) { return ISP_Exception; }
@@ -840,12 +912,15 @@ ISP_ErrCode ISP_Measure(
             return ISP_InvalidInput;
         }
 
+
+        cv::Mat out_u8;
+        cv::Mat out_mat;
         cv::Mat ccm_mat;
         if (ccm != nullptr) {
             ccm_mat = isp_mat_to_cvmat(ccm);
         }
 
-        cv::Mat out_mat;
+        
         ISP::ErrCode ec = isp->measure(
             raw_mat, out_mat, height, width, black, white,
             cam_mul_vec, ccm_mat, modelPath
@@ -855,7 +930,16 @@ ISP_ErrCode ISP_Measure(
             return static_cast<ISP_ErrCode>(ec);
         }
         if (ec == ISP::ErrCode::Ok) {
-            if (out_mat.empty() || !fill_isp_mat_from_cvmat(out_mat, out_bgr32)) {
+            if (!out_mat.empty()) {
+                // 依 out_mat 實際深度決定是否乘上 255.0
+                if (out_mat.depth() == CV_32F || out_mat.depth() == CV_64F) {
+                    out_mat.convertTo(out_u8, CV_8UC3, 255.0);
+                }
+                else {
+                    out_mat.convertTo(out_u8, CV_8UC3);
+                }
+            }
+            if (!fill_isp_mat_from_cvmat(out_u8, out_bgr32)) {
                 return ISP_Exception;
             }
         }

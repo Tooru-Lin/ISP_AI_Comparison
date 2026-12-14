@@ -150,8 +150,7 @@ extern "C" {
     ISP_API ISP_ErrCode ISP_ColorCorrection(
         ISP_Context* ctx,
         ISP_Mat* img,
-        ISP_Mat* ccm,
-        ISP_Mat* out);
+        ISP_Mat* ccm);
 
     // ®M¥Î pre_mul
     ISP_API ISP_ErrCode ISP_ApplyPreMul(

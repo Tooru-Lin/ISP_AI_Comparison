@@ -183,8 +183,7 @@ namespace ISP_CSharp
         public static extern ISP_ErrCode ISP_ColorCorrection(
             IntPtr ctx,
             ref ISP_Mat img,
-            ref ISP_Mat ccm,
-            out ISP_Mat out_img);
+            ref ISP_Mat ccm);
 
         // 套用 NormalizeExposureByP50
         [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
@@ -473,10 +472,9 @@ namespace ISP_CSharp
         /// </summary>
         public ISP_ErrCode ColorCorrection(
             ref ISP_Mat img,
-            ref ISP_Mat ccm,
-            out ISP_Mat out_img)
+            ref ISP_Mat ccm)
         {
-            return ISP_NativeMethods.ISP_ColorCorrection(ctx, ref img, ref ccm, out out_img);
+            return ISP_NativeMethods.ISP_ColorCorrection(ctx, ref img, ref ccm);
         }
 
         /// <summary>
