@@ -4,32 +4,18 @@
 #include <opencv2/opencv.hpp>
 #include "CamController.hpp" // 假設你的 C++ 類別標頭檔在此
 
-
-#include <stdio.h>
-#include <stdlib.h>
+#include <algorithm>
+#include <cerrno>
+#include <cstdint>
+#include <cstring>
+#include <fcntl.h>
+#include <linux/videodev2.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <vector>
 #include "isp_c.h"
 
-
-bool check_err(const char* name, ISP_ErrCode code) {
-    if (code != ISP_ErrCode::ISP_OK) {
-        std::cerr << "[WARN] " << name << " failed, err = " << static_cast<int>(code) << std::endl;
-        return false;
-    }
-    return true;
-}
-
-cv::Mat makeSyntheticRGGB(int width = 128, int height = 128) {
-    cv::Mat rggb(height, width, CV_32FC1);
-    for (int y = 0; y < height; y += 2) {
-        for (int x = 0; x < width; x += 2) {
-        rggb.at<float>(y,     x    ) = 2000.0f; // R
-        rggb.at<float>(y,     x + 1) = 5000.0f; // G1
-        rggb.at<float>(y + 1, x    ) = 6000.0f; // G2
-        rggb.at<float>(y + 1, x + 1) = 8000.0f; // B
-        }
-    }
-    return rggb;
-}
 
 static void free_isp_mat_data(ISP_Mat* mat) {
     if (mat == nullptr) {
@@ -48,60 +34,196 @@ static void free_isp_mat_data(ISP_Mat* mat) {
     mat->step = 0;
 }
 
-int main() {
-    const int width = 128;
-    const int height = 128;
-    const int black = 1;
-    const int white = 65535;
-    const float cam_mul[3] = {1.0f, 1.0f, 1.0f};
-    const char* modelPath = "../model_raw.onnx";
+struct V4l2Buffer {
+    void* start = nullptr;
+    size_t length = 0;
+};
 
-    // 1. 建立 ISP 上下文
+static int xioctl(int fd, unsigned long req, void* arg) {
+    int r;
+    do {
+        r = ioctl(fd, req, arg);
+    } while (r == -1 && errno == EINTR);
+    return r;
+}
+
+static cv::Mat rg10ToFloat32(
+    const uint8_t* src,
+    int width,
+    int height,
+    int bytesperline,
+    float black_level = 0.0f,
+    float white_level = 1023.0f
+) {
+    cv::Mat dst(height, width, CV_32FC1);
+    const float denom = std::max(1.0f, white_level - black_level);
+
+    for (int y = 0; y < height; ++y) {
+        const auto* row_ptr = reinterpret_cast<const uint16_t*>(
+            src + static_cast<size_t>(y) * static_cast<size_t>(bytesperline)
+        );
+        float* dst_ptr = dst.ptr<float>(y);
+
+        for (int x = 0; x < width; ++x) {
+            const uint16_t raw10 = static_cast<uint16_t>(row_ptr[x] & 0x03FFu);
+            const float norm_val = (static_cast<float>(raw10) - black_level) / denom;
+            dst_ptr[x] = std::clamp(norm_val, 0.0f, 1.0f);
+        }
+    }
+    return dst;
+}
+
+cv::Mat rg10CropCenterToFloat32(
+    const uint8_t* src,
+    int src_w,
+    int src_h,
+    int bytesperline,
+    int roi_w,
+    int roi_h,
+    float min_val = 0.0f,
+    float max_val = 1023.0f
+) {
+    // 1. 限制 ROI 不超過原圖，且寬高為偶數
+    roi_w = std::min(roi_w, src_w);
+    roi_h = std::min(roi_h, src_h);
+    roi_w -= (roi_w % 2);
+    roi_h -= (roi_h % 2);
+
+    // 2. 計算中心起點並強制對齊到偶數 (保持 RGGB Bayer 相位)
+    int x0 = ((src_w - roi_w) / 2) & ~1;
+    int y0 = ((src_h - roi_h) / 2) & ~1;
+
+    cv::Mat dst(roi_h, roi_w, CV_32FC1);
+    const float inv_range = (max_val > min_val) ? (1.0f / (max_val - min_val)) : 1.0f;
+
+    for (int y = 0; y < roi_h; ++y) {
+        const auto* row_ptr = reinterpret_cast<const uint16_t*>(
+            src + static_cast<size_t>(y0 + y) * bytesperline
+        );
+        float* dst_row = dst.ptr<float>(y);
+
+        for (int x = 0; x < roi_w; ++x) {
+            uint16_t raw10 = row_ptr[x0 + x] & 0x03FFu;
+            float norm = (static_cast<float>(raw10) - min_val) * inv_range;
+            // 不砍負值，交由下游 ISP_Measure 處理；上限先夾在 1.0f 避免異常高值溢位
+            dst_row[x] = std::min(norm, 1.0f);
+        }
+    }
+    return dst;
+}
+
+int main() {
+    const char* dev_name = "/dev/video0";
+    const int frame_count = 10;
+
+    // 1. 開啟 V4L2 裝置
+    int fd = open(dev_name, O_RDWR);
+    if (fd < 0) {
+        std::cerr << "Failed to open " << dev_name << ": " << std::strerror(errno) << std::endl;
+        return -1;
+    }
+
+    // 2. 設定 RG10 格式
+    v4l2_format fmt{};
+    fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_SRGGB10;
+    fmt.fmt.pix.field = V4L2_FIELD_NONE;
+
+    if (xioctl(fd, VIDIOC_S_FMT, &fmt) < 0) {
+        std::cerr << "VIDIOC_S_FMT failed: " << std::strerror(errno) << std::endl;
+        close(fd);
+        return -1;
+    }
+
+    const int width = static_cast<int>(fmt.fmt.pix.width);
+    const int height = static_cast<int>(fmt.fmt.pix.height);
+    const int bytesperline = static_cast<int>(fmt.fmt.pix.bytesperline);
+    std::cout << "V4L2 fmt: " << width << "x" << height
+              << ", bytesperline=" << bytesperline << std::endl;
+
+
+    // 3. 申請 MMAP 緩衝區
+    v4l2_requestbuffers req{};
+    req.count = 4;
+    req.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    req.memory = V4L2_MEMORY_MMAP;
+    if (xioctl(fd, VIDIOC_REQBUFS, &req) < 0 || req.count < 2) {
+        std::cerr << "VIDIOC_REQBUFS failed: " << std::strerror(errno) << std::endl;
+        close(fd);
+        return -1;
+    }
+
+    std::vector<V4l2Buffer> buffers(req.count);
+    for (unsigned int i = 0; i < req.count; ++i) {
+        v4l2_buffer buf{};
+        buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        buf.memory = V4L2_MEMORY_MMAP;
+        buf.index = i;
+        if (xioctl(fd, VIDIOC_QUERYBUF, &buf) < 0) {
+            std::cerr << "VIDIOC_QUERYBUF failed: " << std::strerror(errno) << std::endl;
+            return -1;
+        }
+        buffers[i].length = buf.length;
+        buffers[i].start = mmap(
+            nullptr,
+            buf.length,
+            PROT_READ | PROT_WRITE,
+            MAP_SHARED,
+            fd,
+            buf.m.offset
+        );
+        if (buffers[i].start == MAP_FAILED) {
+            std::cerr << "mmap failed: " << std::strerror(errno) << std::endl;
+            return -1;
+        }
+    }
+
+    // 4. 排入緩衝區並啟動串流
+    for (unsigned int i = 0; i < buffers.size(); ++i) {
+        v4l2_buffer buf{};
+        buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        buf.memory = V4L2_MEMORY_MMAP;
+        buf.index = i;
+        if (xioctl(fd, VIDIOC_QBUF, &buf) < 0) {
+            std::cerr << "Initial VIDIOC_QBUF failed: " << std::strerror(errno) << std::endl;
+            return -1;
+        }
+    }
+
+    v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    if (xioctl(fd, VIDIOC_STREAMON, &type) < 0) {
+        std::cerr << "VIDIOC_STREAMON failed: " << std::strerror(errno) << std::endl;
+        return -1;
+    }
+
+    // 5. 建立 ISP Context 與參數（先關閉耗時的 DoDenoise 測純串流，穩定後再打開比對耗時）
     ISP_Context* ctx = ISP_Create();
     if (ctx == nullptr) {
         std::cerr << "ISP_Create returned nullptr" << std::endl;
         return -1;
     }
 
-    // 2. 逐一設定布林開關（全部設為 true）
-    const char* bool_keys[] = {
-        "DoWhiteBlackLevel",
-        "DoAWB",
-        "DoDenoise",
-        "DoDemosaic",
-        "DoCCM",
-        "DoGamma",
-        "DoSharpen"
-    };
-    for (const char* key : bool_keys) {
-        ISP_ErrCode ec = ISP_SetParamBool(ctx, key, true);
-        check_err(key, ec);
-    }
+    ISP_SetParamBool(ctx, "DoWhiteBlackLevel", true);
+    ISP_SetParamBool(ctx, "DoAWB", true);
+    ISP_SetParamBool(ctx, "DoDenoise", true);
+    ISP_SetParamBool(ctx, "DoDemosaic", true);
+    ISP_SetParamBool(ctx, "DoCCM", true);
+    ISP_SetParamBool(ctx, "DoGamma", true);
+    ISP_SetParamBool(ctx, "DoSharpen", true);
 
     // 3. 設定 AWB 與 Denoise 為 Default（1）
-    check_err("ISP_SetParamAWB(Default)",
-              ISP_SetParamAWB(ctx, static_cast<ISP_AWB_Method>(1)));
-    check_err("ISP_SetParamDenoise(Default)",
-              ISP_SetParamDenoise(ctx, static_cast<ISP_Denoise_Method>(2)));
+    ISP_SetParamAWB(ctx, static_cast<ISP_AWB_Method>(1));
+    ISP_SetParamDenoise(ctx, static_cast<ISP_Denoise_Method>(2));
 
-    // 4. Dummy RAW 緩衝區（CV_32F, 1 channel）
-    cv::Mat rggb = makeSyntheticRGGB(width, height);
-    ISP_Mat raw{};
-    raw.data = rggb.data;
-    raw.rows = height;
-    raw.cols = width;
-    raw.channels = 1;
-    raw.type = CV_32F;
-    raw.step = static_cast<int>(rggb.step);
+    const int black = 0;
+    const int white = 1; // 因為 rg10ToFloat32 已歸一化到 [0.0, 1.0]；若改傳未歸一化數值則需同步調整
+    const char* modelPath = "../model_raw.onnx";
 
-    // 5. 輸出結構體（由 ISP_Measure -> fill_isp_mat_from_cvmat 配置緩衝區）
-    ISP_Mat out_bgr32{};
-
-    // 6. Dummy CCM 矩陣（3x3 單位矩陣，CV_32F）
+    float cam_mul[3] = {1.0f, 1.0f, 1.4f};
     std::vector<float> ccm_buf = {
-        1.0f, 0.0f, 0.0f,
-        0.0f, 1.0f, 0.0f,
-        0.0f, 0.0f, 1.0f
+        1.10f, -0.05f, -0.05f,
+        -0.05f,  1.10f, -0.05f,
+        -0.05f, -0.05f,  1.10f
     };
     ISP_Mat ccm{};
     ccm.data = reinterpret_cast<unsigned char*>(ccm_buf.data());
@@ -111,60 +233,228 @@ int main() {
     ccm.type = CV_32F;
     ccm.step = 3 * static_cast<int>(sizeof(float));
 
-    // 7. 呼叫 ISP_Measure
-    auto t0 = std::chrono::steady_clock::now();
+    // 6. 串流擷取 + ISP_Measure 迴圈
+    while (true) {
+        v4l2_buffer buf{};
+        buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        buf.memory = V4L2_MEMORY_MMAP;
 
-    ISP_ErrCode err = ISP_Measure(
-        ctx,
-        &raw,
-        &out_bgr32,
-        width,
-        height,
-        black,
-        white,
-        cam_mul,
-        &ccm,
-        modelPath
-    );
-
-    auto t1 = std::chrono::steady_clock::now();
-    double elapsed_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
-
-    std::cout << "[DUMMY] ISP_Measure err = " << static_cast<int>(err)
-              << ", elapsed = " << elapsed_ms << " ms" << std::endl;
-
-    if (err == ISP_OK && out_bgr32.data != nullptr && out_bgr32.rows > 0 && out_bgr32.cols > 0) {
-        const size_t total_bytes = static_cast<size_t>(out_bgr32.step) * static_cast<size_t>(out_bgr32.rows);
-        int min_v = 255;
-        int max_v = 0;
-        long long sum_v = 0;
-
-        for (size_t i = 0; i < total_bytes; ++i) {
-            const int v = static_cast<int>(out_bgr32.data[i]);
-            min_v = std::min(min_v, v);
-            max_v = std::max(max_v, v);
-            sum_v += v;
+        if (xioctl(fd, VIDIOC_DQBUF, &buf) < 0) {
+            std::cerr << "VIDIOC_DQBUF failed: " << std::strerror(errno) << std::endl;
+            break;
         }
 
-        const int px0_0 = static_cast<int>(out_bgr32.data[0]);
-        const int px0_1 = (out_bgr32.channels >= 2 && out_bgr32.step >= 2) ? static_cast<int>(out_bgr32.data[1]) : 0;
-        const int px0_2 = (out_bgr32.channels >= 3 && out_bgr32.step >= 3) ? static_cast<int>(out_bgr32.data[2]) : 0;
+        const int roi_w = 1280;
+        const int roi_h = 960;
 
-        std::cout << "ch=" << out_bgr32.channels
-                  << ", step=" << out_bgr32.step
-                  << ", px0=[" << px0_0 << ", " << px0_1 << ", " << px0_2 << "], "
-                  << "min=" << min_v
-                  << ", max=" << max_v
-                  << ", mean=" << (static_cast<double>(sum_v) / static_cast<double>(total_bytes))
-                  << std::endl;
+        cv::Mat raw_roi_32f = rg10CropCenterToFloat32(
+            static_cast<const uint8_t*>(buffers[buf.index].start),
+            width,
+            height,
+            bytesperline,
+            roi_w,
+            roi_h,
+            0.0f,
+            1023.0f
+        );
+
+        if (xioctl(fd, VIDIOC_QBUF, &buf) < 0) {
+            std::cerr << "VIDIOC_QBUF failed: " << std::strerror(errno) << std::endl;
+            break;
+        }
+
+        ISP_Mat raw{};
+        raw.data     = raw_roi_32f.data;
+        raw.rows     = raw_roi_32f.rows;
+        raw.cols     = raw_roi_32f.cols;
+        raw.channels = 1;
+        raw.type     = CV_32F;
+        raw.step     = static_cast<int>(raw_roi_32f.step);
+
+        ISP_Mat out_bgr32{};
+        ISP_ErrCode err = ISP_Measure(
+            ctx, &raw, &out_bgr32,
+            raw_roi_32f.cols, raw_roi_32f.rows, black, white,
+            cam_mul, &ccm, modelPath
+        );
+
+        if (err == 0 && out_bgr32.data != nullptr) {
+            cv::Mat img(
+                out_bgr32.rows,
+                out_bgr32.cols,
+                out_bgr32.type,
+                out_bgr32.data,
+                static_cast<size_t>(out_bgr32.step)
+            );
+
+            // 若發現紅藍顛倒（例如膚色偏藍、天空偏紅），可先用這行測試是否為 RGB/BGR 順序相反：
+            // cv::cvtColor(img, img, cv::COLOR_RGB2BGR);
+
+            cv::imshow("ISP Live ROI", img);
+            int key = cv::waitKey(1);
+            if (key == 'q' || key == 27) {
+                free_isp_mat_data(&out_bgr32);
+                break;
+            }
+        }
+
+        free_isp_mat_data(&out_bgr32);
     }
 
-    // 8. 釋放輸出緩衝區並銷毀 ISP 上下文
-    free_isp_mat_data(&out_bgr32);
+    // 7. 停止串流與釋放資源
+    xioctl(fd, VIDIOC_STREAMOFF, &type);
+    for (auto& b : buffers) {
+        if (b.start != nullptr && b.start != MAP_FAILED) {
+            munmap(b.start, b.length);
+        }
+    }
     ISP_Destroy(ctx);
-
+    close(fd);
     return 0;
 }
+
+
+
+// bool check_err(const char* name, ISP_ErrCode code) {
+//     if (code != ISP_ErrCode::ISP_OK) {
+//         std::cerr << "[WARN] " << name << " failed, err = " << static_cast<int>(code) << std::endl;
+//         return false;
+//     }
+//     return true;
+// }
+
+// cv::Mat makeSyntheticRGGB(int width = 128, int height = 128) {
+//     cv::Mat rggb(height, width, CV_32FC1);
+//     for (int y = 0; y < height; y += 2) {
+//         for (int x = 0; x < width; x += 2) {
+//         rggb.at<float>(y,     x    ) = 2000.0f; // R
+//         rggb.at<float>(y,     x + 1) = 5000.0f; // G1
+//         rggb.at<float>(y + 1, x    ) = 6000.0f; // G2
+//         rggb.at<float>(y + 1, x + 1) = 8000.0f; // B
+//         }
+//     }
+//     return rggb;
+// }
+
+
+
+// int main() {
+//     const int width = 128;
+//     const int height = 128;
+//     const int black = 1;
+//     const int white = 65535;
+//     const float cam_mul[3] = {1.0f, 1.0f, 1.0f};
+//     const char* modelPath = "../model_raw.onnx";
+
+//     // 1. 建立 ISP 上下文
+//     ISP_Context* ctx = ISP_Create();
+//     if (ctx == nullptr) {
+//         std::cerr << "ISP_Create returned nullptr" << std::endl;
+//         return -1;
+//     }
+
+//     // 2. 逐一設定布林開關（全部設為 true）
+//     const char* bool_keys[] = {
+//         "DoWhiteBlackLevel",
+//         "DoAWB",
+//         "DoDenoise",
+//         "DoDemosaic",
+//         "DoCCM",
+//         "DoGamma",
+//         "DoSharpen"
+//     };
+//     for (const char* key : bool_keys) {
+//         ISP_ErrCode ec = ISP_SetParamBool(ctx, key, true);
+//         check_err(key, ec);
+//     }
+
+//     // 3. 設定 AWB 與 Denoise 為 Default（1）
+//     check_err("ISP_SetParamAWB(Default)",
+//               ISP_SetParamAWB(ctx, static_cast<ISP_AWB_Method>(1)));
+//     check_err("ISP_SetParamDenoise(Default)",
+//               ISP_SetParamDenoise(ctx, static_cast<ISP_Denoise_Method>(2)));
+
+//     // 4. Dummy RAW 緩衝區（CV_32F, 1 channel）
+//     cv::Mat rggb = makeSyntheticRGGB(width, height);
+//     ISP_Mat raw{};
+//     raw.data = rggb.data;
+//     raw.rows = height;
+//     raw.cols = width;
+//     raw.channels = 1;
+//     raw.type = CV_32F;
+//     raw.step = static_cast<int>(rggb.step);
+
+//     // 5. 輸出結構體（由 ISP_Measure -> fill_isp_mat_from_cvmat 配置緩衝區）
+//     ISP_Mat out_bgr32{};
+
+//     // 6. Dummy CCM 矩陣（3x3 單位矩陣，CV_32F）
+//     std::vector<float> ccm_buf = {
+//         1.0f, 0.0f, 0.0f,
+//         0.0f, 1.0f, 0.0f,
+//         0.0f, 0.0f, 1.0f
+//     };
+//     ISP_Mat ccm{};
+//     ccm.data = reinterpret_cast<unsigned char*>(ccm_buf.data());
+//     ccm.rows = 3;
+//     ccm.cols = 3;
+//     ccm.channels = 1;
+//     ccm.type = CV_32F;
+//     ccm.step = 3 * static_cast<int>(sizeof(float));
+
+//     // 7. 呼叫 ISP_Measure
+//     auto t0 = std::chrono::steady_clock::now();
+
+//     ISP_ErrCode err = ISP_Measure(
+//         ctx,
+//         &raw,
+//         &out_bgr32,
+//         width,
+//         height,
+//         black,
+//         white,
+//         cam_mul,
+//         &ccm,
+//         modelPath
+//     );
+
+//     auto t1 = std::chrono::steady_clock::now();
+//     double elapsed_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+//     std::cout << "[DUMMY] ISP_Measure err = " << static_cast<int>(err)
+//               << ", elapsed = " << elapsed_ms << " ms" << std::endl;
+
+//     if (err == ISP_OK && out_bgr32.data != nullptr && out_bgr32.rows > 0 && out_bgr32.cols > 0) {
+//         const size_t total_bytes = static_cast<size_t>(out_bgr32.step) * static_cast<size_t>(out_bgr32.rows);
+//         int min_v = 255;
+//         int max_v = 0;
+//         long long sum_v = 0;
+
+//         for (size_t i = 0; i < total_bytes; ++i) {
+//             const int v = static_cast<int>(out_bgr32.data[i]);
+//             min_v = std::min(min_v, v);
+//             max_v = std::max(max_v, v);
+//             sum_v += v;
+//         }
+
+//         const int px0_0 = static_cast<int>(out_bgr32.data[0]);
+//         const int px0_1 = (out_bgr32.channels >= 2 && out_bgr32.step >= 2) ? static_cast<int>(out_bgr32.data[1]) : 0;
+//         const int px0_2 = (out_bgr32.channels >= 3 && out_bgr32.step >= 3) ? static_cast<int>(out_bgr32.data[2]) : 0;
+
+//         std::cout << "ch=" << out_bgr32.channels
+//                   << ", step=" << out_bgr32.step
+//                   << ", px0=[" << px0_0 << ", " << px0_1 << ", " << px0_2 << "], "
+//                   << "min=" << min_v
+//                   << ", max=" << max_v
+//                   << ", mean=" << (static_cast<double>(sum_v) / static_cast<double>(total_bytes))
+//                   << std::endl;
+//     }
+
+//     // 8. 釋放輸出緩衝區並銷毀 ISP 上下文
+//     free_isp_mat_data(&out_bgr32);
+//     ISP_Destroy(ctx);
+
+//     return 0;
+// }
 
 
 // int main() {
