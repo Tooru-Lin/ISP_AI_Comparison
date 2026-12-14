@@ -18,11 +18,40 @@ bool check_err(const char* name, ISP_ErrCode code) {
     return true;
 }
 
+cv::Mat makeSyntheticRGGB(int width = 128, int height = 128) {
+    cv::Mat rggb(height, width, CV_32FC1);
+    for (int y = 0; y < height; y += 2) {
+        for (int x = 0; x < width; x += 2) {
+        rggb.at<float>(y,     x    ) = 2000.0f; // R
+        rggb.at<float>(y,     x + 1) = 5000.0f; // G1
+        rggb.at<float>(y + 1, x    ) = 6000.0f; // G2
+        rggb.at<float>(y + 1, x + 1) = 8000.0f; // B
+        }
+    }
+    return rggb;
+}
+
+static void free_isp_mat_data(ISP_Mat* mat) {
+    if (mat == nullptr) {
+        return;
+    }
+
+    if (mat->data != nullptr) {
+        delete[] mat->data;
+        mat->data = nullptr;
+    }
+
+    mat->rows = 0;
+    mat->cols = 0;
+    mat->channels = 0;
+    mat->type = 0;
+    mat->step = 0;
+}
 
 int main() {
     const int width = 128;
     const int height = 128;
-    const int black = 0;
+    const int black = 1;
     const int white = 65535;
     const float cam_mul[3] = {1.0f, 1.0f, 1.0f};
     const char* modelPath = "../model_raw.onnx";
@@ -46,7 +75,6 @@ int main() {
     };
     for (const char* key : bool_keys) {
         ISP_ErrCode ec = ISP_SetParamBool(ctx, key, true);
-        int a =  static_cast<int>(ec);
         check_err(key, ec);
     }
 
@@ -56,25 +84,18 @@ int main() {
     check_err("ISP_SetParamDenoise(Default)",
               ISP_SetParamDenoise(ctx, static_cast<ISP_Denoise_Method>(2)));
 
-    // 4. Dummy RAW 緩衝區（CV_16U, 1 channel）
-    std::vector<uint16_t> raw_buf(static_cast<size_t>(width) * height, 512);
+    // 4. Dummy RAW 緩衝區（CV_32F, 1 channel）
+    cv::Mat rggb = makeSyntheticRGGB(width, height);
     ISP_Mat raw{};
-    raw.data = reinterpret_cast<unsigned char*>(raw_buf.data());
+    raw.data = rggb.data;
     raw.rows = height;
     raw.cols = width;
     raw.channels = 1;
-    raw.type = CV_16U;
-    raw.step = width * static_cast<int>(sizeof(uint16_t));
+    raw.type = CV_32F;
+    raw.step = static_cast<int>(rggb.step);
 
-    // 5. Dummy 輸出緩衝區（CV_8U, 4 channels / 32-bit per pixel）
-    std::vector<uint8_t> out_buf(static_cast<size_t>(width) * height * 4, 0);
+    // 5. 輸出結構體（由 ISP_Measure -> fill_isp_mat_from_cvmat 配置緩衝區）
     ISP_Mat out_bgr32{};
-    out_bgr32.data = out_buf.data();
-    out_bgr32.rows = height;
-    out_bgr32.cols = width;
-    out_bgr32.channels = 4;
-    out_bgr32.type = CV_8UC4;
-    out_bgr32.step = width * 4 * static_cast<int>(sizeof(uint8_t));
 
     // 6. Dummy CCM 矩陣（3x3 單位矩陣，CV_32F）
     std::vector<float> ccm_buf = {
@@ -112,7 +133,34 @@ int main() {
     std::cout << "[DUMMY] ISP_Measure err = " << static_cast<int>(err)
               << ", elapsed = " << elapsed_ms << " ms" << std::endl;
 
-    // 8. 銷毀 ISP 上下文
+    if (err == ISP_OK && out_bgr32.data != nullptr && out_bgr32.rows > 0 && out_bgr32.cols > 0) {
+        const size_t total_bytes = static_cast<size_t>(out_bgr32.step) * static_cast<size_t>(out_bgr32.rows);
+        int min_v = 255;
+        int max_v = 0;
+        long long sum_v = 0;
+
+        for (size_t i = 0; i < total_bytes; ++i) {
+            const int v = static_cast<int>(out_bgr32.data[i]);
+            min_v = std::min(min_v, v);
+            max_v = std::max(max_v, v);
+            sum_v += v;
+        }
+
+        const int px0_0 = static_cast<int>(out_bgr32.data[0]);
+        const int px0_1 = (out_bgr32.channels >= 2 && out_bgr32.step >= 2) ? static_cast<int>(out_bgr32.data[1]) : 0;
+        const int px0_2 = (out_bgr32.channels >= 3 && out_bgr32.step >= 3) ? static_cast<int>(out_bgr32.data[2]) : 0;
+
+        std::cout << "ch=" << out_bgr32.channels
+                  << ", step=" << out_bgr32.step
+                  << ", px0=[" << px0_0 << ", " << px0_1 << ", " << px0_2 << "], "
+                  << "min=" << min_v
+                  << ", max=" << max_v
+                  << ", mean=" << (static_cast<double>(sum_v) / static_cast<double>(total_bytes))
+                  << std::endl;
+    }
+
+    // 8. 釋放輸出緩衝區並銷毀 ISP 上下文
+    free_isp_mat_data(&out_bgr32);
     ISP_Destroy(ctx);
 
     return 0;

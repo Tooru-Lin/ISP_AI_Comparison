@@ -12,6 +12,7 @@ ISP_AI_Comparison
 ## 🗂 版本更新紀錄
 | 版號 | 更新內容 | 日期 |
 |:--------|:------------|------:|
+| v0.0.23.1214 | 1. Fix Zaro Output in Cam Dummy<br> | 2026/12/14 |
 | v0.0.22.1214 | 1. Fix external C Mat processing<br> | 2026/12/14 |
 | v0.0.21.1213 | 1. Sucessfully Run Dummy ISP in Cam<br> | 2026/12/13 |
 | v0.0.20.1213 | 1. Fix modelPath problem<br> | 2026/12/13 |
