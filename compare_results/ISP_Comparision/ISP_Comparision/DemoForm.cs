@@ -796,5 +796,22 @@ namespace ISP_Comparison
                 if (lblSharpenTime2 != null) lblSharpenTime2.Text = fmt("Sharpening");
             }
         }
+
+        private void btn_P50Switch_Click(object sender, EventArgs e)
+        {
+            if (btn_P50Switch.Text == "Disable")
+            {
+                btn_P50Switch.Text = "Enable";
+                nud_P50.Enabled = false;
+                mController1.SetParam("Normalization", enumNormalization.None);
+            }
+            else
+            {
+                btn_P50Switch.Text = "Disable";
+                nud_P50.Enabled = true;
+                mController1.SetParam("Normalization", enumNormalization.P50Norm);
+            }
+        }
+
     }
 }

@@ -36,6 +36,7 @@ public:
         // map 直接存值，不用 reference
         bool_params["DoWhiteBlackLevel"] = true; // 是否執行黑白電平校正
         bool_params["DoAWB"] = true;             // 是否執行白平衡
+        bool_params["DoNormalize"] = true;         // 是否執行 denoise
         bool_params["DoDenoise"] = true;         // 是否執行 denoise
         bool_params["DoDemosaic"] = true;        // 是否執行 demosaic
         bool_params["DoCCM"] = true;             // 是否執行色彩校正(CCM)
@@ -146,7 +147,7 @@ public:
     ErrCode aiDenoise(cv::Mat& raw);
 
     ErrCode measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const int width, 
-        const float black, const float white, std::vector<float> cam_mul,
+        const float black, const float white, const float Norm_Target, std::vector<float> cam_mul,
         cv::Mat& ccm, const std::string ModelDir);
 
 private:

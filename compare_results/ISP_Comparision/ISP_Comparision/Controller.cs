@@ -19,6 +19,7 @@ namespace ISP_Comparison
     public enum enumDemosaic { None = 0, Default = 1 }
     public enum enumAutoWhiteBalance { None = 0, Default = 1, GrayWorld = 2, WhitePatch = 3 }
     public enum enumColorCorrection { None = 0, Default = 1 }
+    public enum enumNormalization { None = 0, P50Norm = 1 }
     public enum enumDenoise { None = 0, Bilateral = 1, Ai_RawModel = 2, Ai_OptimizedModel = 3, Ai_Fp16Model = 4, Ai_Int8Model = 5 }
     public enum enumGammaCorrection { None = 0, Gamma2_2 = 1, Gamma1_8 = 2 }
     public enum enumDistortionCorrection { None = 0, Default = 1 }
@@ -36,6 +37,7 @@ namespace ISP_Comparison
         BadPixelCorrection,
         LinearityCorrection,
         Denoise,
+        Normalization,
         Demosaic,
         AutoWhiteBalance,
         ColorCorrection,
@@ -68,6 +70,7 @@ namespace ISP_Comparison
                 { PipelineKey.Demosaic, typeof(enumDemosaic) },
                 { PipelineKey.AutoWhiteBalance, typeof(enumAutoWhiteBalance) },
                 { PipelineKey.ColorCorrection, typeof(enumColorCorrection) },
+                { PipelineKey.Normalization, typeof(enumNormalization) },
                 { PipelineKey.Denoise, typeof(enumDenoise) },
                 { PipelineKey.GammaCorrection, typeof(enumGammaCorrection) },
                 { PipelineKey.DistortionCorrection, typeof(enumDistortionCorrection) },
@@ -85,6 +88,7 @@ namespace ISP_Comparison
                 { PipelineKey.AutoWhiteBalance, enumAutoWhiteBalance.Default },
                 { PipelineKey.ColorCorrection, enumColorCorrection.Default },
                 { PipelineKey.Denoise, enumDenoise.Bilateral },
+                { PipelineKey.Normalization, enumNormalization.P50Norm },
                 { PipelineKey.GammaCorrection, enumGammaCorrection.Gamma1_8 },
                 { PipelineKey.DistortionCorrection, enumDistortionCorrection.Default },
                 { PipelineKey.Sharpening, enumSharpening.UnsharpMask },
@@ -362,8 +366,14 @@ namespace ISP_Comparison
 
                 // 3.Normalize by P50
                 sw.Restart();
-                ec = isp.NormalizeExposureByP50_RGGB(ref Output_Grey, (float)inputs["Target_P50"]);
-                if (ec != ISP_ErrCode.Ok) { ErrMsg = $"NormalizeExposureByP50 failed: {ec}"; }
+                mPipeProcess.TryGetValue(PipelineKey.Normalization, out obj);
+                switch (obj)
+                {
+                    case enumNormalization.P50Norm:
+                        ec = isp.NormalizeExposureByP50_RGGB(ref Output_Grey, (float)inputs["Target_P50"]);
+                        if (ec != ISP_ErrCode.Ok) { ErrMsg = $"NormalizeExposureByP50 failed: {ec}"; }
+                        break;
+                }
                 sw.Stop();
                 moduleTimings["NormalizeExposureByP50_RGGB"] = sw.Elapsed;
 

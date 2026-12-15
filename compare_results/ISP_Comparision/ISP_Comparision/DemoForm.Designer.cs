@@ -200,6 +200,7 @@ namespace ISP_Comparison
             this.lblSource = new System.Windows.Forms.Label();
             this.nud_P50 = new System.Windows.Forms.NumericUpDown();
             this.lbl_P50 = new System.Windows.Forms.Label();
+            this.btn_P50Switch = new System.Windows.Forms.Button();
             this.gbPipeline1.SuspendLayout();
             this.gbPipeline2.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.pbDisplay1)).BeginInit();
@@ -1314,10 +1315,21 @@ namespace ISP_Comparison
             this.lbl_P50.Text = "P50 Brightness Target (0~1) :";
             this.lbl_P50.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
+            // btn_P50Switch
+            // 
+            this.btn_P50Switch.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.btn_P50Switch.Location = new System.Drawing.Point(332, 780);
+            this.btn_P50Switch.Name = "btn_P50Switch";
+            this.btn_P50Switch.Size = new System.Drawing.Size(123, 36);
+            this.btn_P50Switch.TabIndex = 26;
+            this.btn_P50Switch.Text = "Disable";
+            this.btn_P50Switch.Click += new System.EventHandler(this.btn_P50Switch_Click);
+            // 
             // DemoForm
             // 
             this.BackColor = System.Drawing.SystemColors.AppWorkspace;
             this.ClientSize = new System.Drawing.Size(1178, 822);
+            this.Controls.Add(this.btn_P50Switch);
             this.Controls.Add(this.lbl_P50);
             this.Controls.Add(this.nud_P50);
             this.Controls.Add(this.lblSource);
@@ -1353,5 +1365,6 @@ namespace ISP_Comparison
         private Label lblElapsedTime2;
         private Label lblOption2;
         private Label lblStage2;
+        private Button btn_P50Switch;
     }
 }

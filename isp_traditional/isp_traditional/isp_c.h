@@ -261,6 +261,7 @@ extern "C" {
         const int height,
         const int black,
         const int white,
+        const float Norm_Target,
         const float* cam_mul,
         ISP_Mat* ccm,
         const char* modelPath

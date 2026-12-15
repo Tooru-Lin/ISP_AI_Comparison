@@ -81,6 +81,7 @@ int main() {
     if (isp.setParamBool("DoWhiteBlackLevel", true) != ISP::ErrCode::Ok ||
         isp.setParamBool("DoAWB", true) != ISP::ErrCode::Ok ||
         isp.setParamBool("DoDenoise", true) != ISP::ErrCode::Ok ||
+        isp.setParamBool("DoNormalize", false) != ISP::ErrCode::Ok ||
         isp.setParamBool("DoDemosaic", true) != ISP::ErrCode::Ok ||
         isp.setParamBool("DoCCM", true) != ISP::ErrCode::Ok ||
         isp.setParamBool("DoGamma", true) != ISP::ErrCode::Ok ||
@@ -97,9 +98,9 @@ int main() {
     }
 
     cv::Mat bgr32;
-    isp.measure(raw32, bgr32, height, width, black, white, cam_mul, cam_rgb, modelPath);
+    isp.measure(raw32, bgr32, height, width, black, white, 0.18, cam_mul, cam_rgb, modelPath);
 
-    //isp.showPreview(test_bgr32, "White Level Normalization", 0.5);
+    isp.showPreview(bgr32, "White Level Normalization", 0.5);
 
 
     printFloatMatStats("raw32_after", raw32);

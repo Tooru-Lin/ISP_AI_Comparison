@@ -1521,8 +1521,8 @@ static double getBiggestMean(const cv::Mat& channel, double ratio)
 }
 
 
-ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const int width, 
-    const float black, const float white, const std::vector<float> cam_mul, cv::Mat& cam_rgb, const std::string modelPath)
+ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const int width, const float black, const float white, 
+    const float Norm_Target, const std::vector<float> cam_mul, cv::Mat& cam_rgb, const std::string modelPath)
 {
     ISP::ErrCode ec = ISP::ErrCode::Ok;
     //......................................................................................................//
@@ -1608,10 +1608,14 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
     
 
     //......................................................................................................//
-    ec = ISP::normalizeExposureByP50_RGGB(raw32, 0.18);
-    if (ec != ISP::ErrCode::Ok) {
-        std::cerr << "calExposureGainByP50_RGGB failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+    if (ISP::bool_params["DoNormalize"] && !raw32.empty())
+    {
+        ec = ISP::normalizeExposureByP50_RGGB(raw32, Norm_Target);
+        if (ec != ISP::ErrCode::Ok) {
+            std::cerr << "calExposureGainByP50_RGGB failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+        }
     }
+    
     //......................................................................................................//
 
     if (ISP::bool_params["DoDenoise"] && !raw32.empty())

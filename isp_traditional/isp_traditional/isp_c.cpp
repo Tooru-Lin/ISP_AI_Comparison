@@ -886,6 +886,7 @@ ISP_ErrCode ISP_Measure(
     const int height,
     const int black,
     const int white,
+    const float Norm_Target,
     const float cam_mul[3],
     ISP_Mat* ccm,
     const char* modelPath
@@ -922,7 +923,7 @@ ISP_ErrCode ISP_Measure(
 
         
         ISP::ErrCode ec = isp->measure(
-            raw_mat, out_mat, height, width, black, white,
+            raw_mat, out_mat, height, width, black, white, Norm_Target,
             cam_mul_vec, ccm_mat, modelPath
         );
 
