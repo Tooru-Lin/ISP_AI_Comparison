@@ -1,71 +1,315 @@
 #include "CamController.hpp"
-#include <chrono>
 
-// 建構子
-CamController::CamController() = default;
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <iostream>
+#include <vector>
+#include <fcntl.h>
+#include <linux/videodev2.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
-// 解構子
-CamController::~CamController() {
-    stopStream();
+namespace {
+
+struct V4l2Buffer {
+    void* start = nullptr;
+    size_t length = 0;
+};
+
+int xioctl(int fd, unsigned long req, void* arg) {
+    int r;
+    do {
+        r = ioctl(fd, req, arg);
+    } while (r == -1 && errno == EINTR);
+    return r;
 }
 
-// 內部執行緒迴圈實作（注意前面的 CamController::）
-void CamController::streamLoop() {
-    cv::Mat tempFrame;
-    while (isStreaming) {
-        if (cap.isOpened() && cap.read(tempFrame)) {
-            
-            std::lock_guard<std::mutex> lock(frameMutex);
-            tempFrame.clone().copyTo(latestFrame);
-        } else {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-    }
-}
+bool resetV4l2FullFrame(int fd, uint32_t req_w, uint32_t req_h, uint32_t pixfmt, v4l2_format& out_fmt) {
+    std::memset(&out_fmt, 0, sizeof(out_fmt));
+    out_fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    out_fmt.fmt.pix.width = req_w;
+    out_fmt.fmt.pix.height = req_h;
+    out_fmt.fmt.pix.pixelformat = pixfmt;
+    out_fmt.fmt.pix.field = V4L2_FIELD_NONE;
 
-bool CamController::init(int deviceID) {
-    // 結合 sensor-mode=2、NV12 硬體格式與防阻塞 appsink 的最終版管線
-    std::string pipeline = 
-        "nvarguscamerasrc sensor-id=" + std::to_string(deviceID) + " sensor-mode=2 ! "
-        "video/x-raw(memory:NVMM), width=(int)1920, height=(int)1080, framerate= (fraction)30/1, format=NV12 ! "
-        "nvvidconv ! "
-        "video/x-raw, format=(string)BGRx ! "
-        "videoconvert ! "
-        "video/x-raw, format=(string)BGR ! "
-        "appsink drop=true sync=false";
-
-    if (!cap.open(pipeline, cv::CAP_GSTREAMER)) {
-        std::cerr << "[Error] Failed to open Jetson CSI camera via GStreamer!" << std::endl;
+    if (xioctl(fd, VIDIOC_S_FMT, &out_fmt) < 0) {
+        std::cerr << "VIDIOC_S_FMT reset failed: " << std::strerror(errno) << std::endl;
         return false;
     }
 
-    std::cout << "[Info] Successfully opened Jetson CSI camera with final pipeline!" << std::endl;
+    struct v4l2_selection sel {};
+    sel.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    sel.target = V4L2_SEL_TGT_CROP;
+    sel.flags = V4L2_SEL_FLAG_LE | V4L2_SEL_FLAG_GE;
+    sel.r.left = 0;
+    sel.r.top = 0;
+    sel.r.width = out_fmt.fmt.pix.width;
+    sel.r.height = out_fmt.fmt.pix.height;
+    xioctl(fd, VIDIOC_S_SELECTION, &sel);
+
     return true;
 }
 
-bool CamController::startStream() {
-    if (isStreaming) return true;
-    if (!cap.isOpened()) return false;
+cv::Mat rg10CropCenterToFloat32(
+    const uint8_t* src,
+    int src_w,
+    int src_h,
+    int bytesperline,
+    int roi_w,
+    int roi_h
+) {
+    roi_w = std::min(roi_w, src_w);
+    roi_h = std::min(roi_h, src_h);
+    roi_w -= (roi_w % 2);
+    roi_h -= (roi_h % 2);
 
-    isStreaming = true;
-    streamThread = std::thread(&CamController::streamLoop, this);
-    return true;
-}
+    int x0 = ((src_w - roi_w) / 2) & ~1;
+    int y0 = ((src_h - roi_h) / 2) & ~1;
 
-void CamController::stopStream() {
-    if (!isStreaming) return;
-    isStreaming = false;
-    if (streamThread.joinable()) {
-        streamThread.join();
+    cv::Mat dst(roi_h, roi_w, CV_32FC1);
+
+    for (int y = 0; y < roi_h; ++y) {
+        const auto* row_ptr = reinterpret_cast<const uint16_t*>(
+            src + static_cast<size_t>(y0 + y) * bytesperline
+        );
+        float* dst_row = dst.ptr<float>(y);
+
+        for (int x = 0; x < roi_w; ++x) {
+            uint16_t raw10 = static_cast<uint16_t>((row_ptr[x0 + x] >> 6) & 0x03FFu);
+            dst_row[x] = static_cast<float>(raw10);
+        }
     }
-    if (cap.isOpened()) {
-        cap.release();
-    }
+    return dst;
 }
 
-bool CamController::getLatestFrame(cv::Mat& outputFrame) {
-    std::lock_guard<std::mutex> lock(frameMutex);
-    if (latestFrame.empty()) return false;
-    latestFrame.copyTo(outputFrame);
-    return true;
+} // namespace
+
+struct V4l2CaptureHandle {
+    int fd = -1;
+    int width = 0;
+    int height = 0;
+    int bytesperline = 0;
+    bool streaming = false;
+    v4l2_buf_type buf_type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    std::vector<V4l2Buffer> buffers;
+};
+
+V4l2CaptureHandle* v4l2_capture_open(
+    const std::string& dev_name,
+    uint32_t req_w,
+    uint32_t req_h,
+    uint32_t pixfmt,
+    int buffer_count
+) {
+    auto* cap = new V4l2CaptureHandle();
+    cap->fd = open(dev_name.c_str(), O_RDWR);
+    if (cap->fd < 0) {
+        std::cerr << "Failed to open " << dev_name << ": " << std::strerror(errno) << std::endl;
+        delete cap;
+        return nullptr;
+    }
+
+    v4l2_format fmt{};
+    if (!resetV4l2FullFrame(cap->fd, req_w, req_h, pixfmt, fmt)) {
+        v4l2_capture_close(cap);
+        return nullptr;
+    }
+
+    cap->width = static_cast<int>(fmt.fmt.pix.width);
+    cap->height = static_cast<int>(fmt.fmt.pix.height);
+    cap->bytesperline = static_cast<int>(fmt.fmt.pix.bytesperline);
+    std::cout << "V4L2 fmt: " << cap->width << "x" << cap->height
+              << ", bytesperline=" << cap->bytesperline << std::endl;
+
+    v4l2_requestbuffers req{};
+    req.count = static_cast<uint32_t>(std::max(2, buffer_count));
+    req.type = cap->buf_type;
+    req.memory = V4L2_MEMORY_MMAP;
+    if (xioctl(cap->fd, VIDIOC_REQBUFS, &req) < 0 || req.count < 2) {
+        std::cerr << "VIDIOC_REQBUFS failed: " << std::strerror(errno) << std::endl;
+        v4l2_capture_close(cap);
+        return nullptr;
+    }
+
+    cap->buffers.resize(req.count);
+    for (unsigned int i = 0; i < req.count; ++i) {
+        v4l2_buffer buf{};
+        buf.type = cap->buf_type;
+        buf.memory = V4L2_MEMORY_MMAP;
+        buf.index = i;
+        if (xioctl(cap->fd, VIDIOC_QUERYBUF, &buf) < 0) {
+            std::cerr << "VIDIOC_QUERYBUF failed: " << std::strerror(errno) << std::endl;
+            v4l2_capture_close(cap);
+            return nullptr;
+        }
+        cap->buffers[i].length = buf.length;
+        cap->buffers[i].start = mmap(
+            nullptr,
+            buf.length,
+            PROT_READ | PROT_WRITE,
+            MAP_SHARED,
+            cap->fd,
+            buf.m.offset
+        );
+        if (cap->buffers[i].start == MAP_FAILED) {
+            cap->buffers[i].start = nullptr;
+            std::cerr << "mmap failed: " << std::strerror(errno) << std::endl;
+            v4l2_capture_close(cap);
+            return nullptr;
+        }
+    }
+
+    for (size_t i = 0; i < cap->buffers.size(); ++i) {
+        v4l2_buffer buf{};
+        buf.type = cap->buf_type;
+        buf.memory = V4L2_MEMORY_MMAP;
+        buf.index = static_cast<uint32_t>(i);
+        if (xioctl(cap->fd, VIDIOC_QBUF, &buf) < 0) {
+            std::cerr << "Initial VIDIOC_QBUF failed: " << std::strerror(errno) << std::endl;
+            v4l2_capture_close(cap);
+            return nullptr;
+        }
+    }
+
+    if (xioctl(cap->fd, VIDIOC_STREAMON, &cap->buf_type) < 0) {
+        std::cerr << "VIDIOC_STREAMON failed: " << std::strerror(errno) << std::endl;
+        v4l2_capture_close(cap);
+        return nullptr;
+    }
+    cap->streaming = true;
+    return cap;
 }
+
+bool v4l2_capture_grab_roi_f32(
+    V4l2CaptureHandle* cap,
+    int roi_w,
+    int roi_h,
+    cv::Mat& out_roi_32f
+) {
+    if (!cap || cap->fd < 0 || !cap->streaming) {
+        return false;
+    }
+
+    v4l2_buffer buf{};
+    buf.type = cap->buf_type;
+    buf.memory = V4L2_MEMORY_MMAP;
+
+    if (xioctl(cap->fd, VIDIOC_DQBUF, &buf) < 0) {
+        std::cerr << "VIDIOC_DQBUF failed: " << std::strerror(errno) << std::endl;
+        return false;
+    }
+
+    const auto* src = static_cast<const uint8_t*>(cap->buffers[buf.index].start);
+    out_roi_32f = rg10CropCenterToFloat32(
+        src,
+        cap->width,
+        cap->height,
+        cap->bytesperline,
+        roi_w,
+        roi_h
+    );
+
+    if (xioctl(cap->fd, VIDIOC_QBUF, &buf) < 0) {
+        std::cerr << "VIDIOC_QBUF failed: " << std::strerror(errno) << std::endl;
+        return false;
+    }
+
+    return !out_roi_32f.empty();
+}
+
+void v4l2_capture_close(V4l2CaptureHandle* cap) {
+    if (!cap) {
+        return;
+    }
+    if (cap->fd >= 0 && cap->streaming) {
+        xioctl(cap->fd, VIDIOC_STREAMOFF, &cap->buf_type);
+        cap->streaming = false;
+    }
+    for (auto& b : cap->buffers) {
+        if (b.start != nullptr && b.start != MAP_FAILED) {
+            munmap(b.start, b.length);
+            b.start = nullptr;
+        }
+    }
+    cap->buffers.clear();
+    if (cap->fd >= 0) {
+        close(cap->fd);
+        cap->fd = -1;
+    }
+    delete cap;
+}
+
+
+// #include "CamController.hpp"
+// #include <chrono>
+
+// // 建構子
+// CamController::CamController() = default;
+
+// // 解構子
+// CamController::~CamController() {
+//     stopStream();
+// }
+
+// // 內部執行緒迴圈實作（注意前面的 CamController::）
+// void CamController::streamLoop() {
+//     cv::Mat tempFrame;
+//     while (isStreaming) {
+//         if (cap.isOpened() && cap.read(tempFrame)) {
+            
+//             std::lock_guard<std::mutex> lock(frameMutex);
+//             tempFrame.clone().copyTo(latestFrame);
+//         } else {
+//             std::this_thread::sleep_for(std::chrono::milliseconds(5));
+//         }
+//     }
+// }
+
+// bool CamController::init(int deviceID) {
+//     // 結合 sensor-mode=2、NV12 硬體格式與防阻塞 appsink 的最終版管線
+//     std::string pipeline = 
+//         "nvarguscamerasrc sensor-id=" + std::to_string(deviceID) + " sensor-mode=2 ! "
+//         "video/x-raw(memory:NVMM), width=(int)1920, height=(int)1080, framerate= (fraction)30/1, format=NV12 ! "
+//         "nvvidconv ! "
+//         "video/x-raw, format=(string)BGRx ! "
+//         "videoconvert ! "
+//         "video/x-raw, format=(string)BGR ! "
+//         "appsink drop=true sync=false";
+
+//     if (!cap.open(pipeline, cv::CAP_GSTREAMER)) {
+//         std::cerr << "[Error] Failed to open Jetson CSI camera via GStreamer!" << std::endl;
+//         return false;
+//     }
+
+//     std::cout << "[Info] Successfully opened Jetson CSI camera with final pipeline!" << std::endl;
+//     return true;
+// }
+
+// bool CamController::startStream() {
+//     if (isStreaming) return true;
+//     if (!cap.isOpened()) return false;
+
+//     isStreaming = true;
+//     streamThread = std::thread(&CamController::streamLoop, this);
+//     return true;
+// }
+
+// void CamController::stopStream() {
+//     if (!isStreaming) return;
+//     isStreaming = false;
+//     if (streamThread.joinable()) {
+//         streamThread.join();
+//     }
+//     if (cap.isOpened()) {
+//         cap.release();
+//     }
+// }
+
+// bool CamController::getLatestFrame(cv::Mat& outputFrame) {
+//     std::lock_guard<std::mutex> lock(frameMutex);
+//     if (latestFrame.empty()) return false;
+//     latestFrame.copyTo(outputFrame);
+//     return true;
+// }
