@@ -86,6 +86,8 @@ cv::Mat rg10CropCenterToFloat32(
 
 } // namespace
 
+
+
 struct V4l2CaptureHandle {
     int fd = -1;
     int width = 0;

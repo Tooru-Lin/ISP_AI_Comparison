@@ -12,6 +12,7 @@ ISP_AI_Comparison
 ## 🗂 版本更新紀錄
 | 版號 | 更新內容 | 日期 |
 |:--------|:------------|------:|
+| v0.0.27.1216 | 1. Fix Red channel shift<br> | 2026/12/16 |
 | v0.0.26.1216 | 1. Seperate Cam and CamController<br> | 2026/12/16 |
 | v0.0.25.1215 | 1. Make Normalization an option function<br> | 2026/12/15 |
 | v0.0.24.1214 | 1. Sucessful Streaming<br> | 2026/12/14 |
