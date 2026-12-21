@@ -26,6 +26,77 @@ int xioctl(int fd, unsigned long req, void* arg) {
     return r;
 }
 
+bool setV4l2ExtCtrl(int fd, uint32_t id, int64_t value, const char* name) {
+    v4l2_ext_control ctrl{};
+    ctrl.id = id;
+    ctrl.value64 = value;
+
+    v4l2_ext_controls ctrls{};
+    ctrls.ctrl_class = V4L2_CTRL_CLASS_CAMERA;
+    ctrls.count = 1;
+    ctrls.controls = &ctrl;
+
+    if (xioctl(fd, VIDIOC_S_EXT_CTRLS, &ctrls) < 0) {
+        std::cerr << "[Warn] " << name << " (0x" << std::hex << id << std::dec
+                  << ")=" << value << " failed: " << std::strerror(errno) << std::endl;
+        return false;
+    }
+    return true;
+}
+
+void logCameraCtrls(int fd, const char* tag) {
+    const uint32_t ids[] = {
+        0x009a2065u, // override_enable
+        0x009a2008u, // sensor_mode
+        0x009a200bu, // frame_rate
+        0x009a200au, // exposure
+        0x009a2009u  // gain
+    };
+    const char* names[] = {
+        "override_enable", "sensor_mode", "frame_rate", "exposure", "gain"
+    };
+
+    std::cout << "[Ctrl " << tag << "] ";
+    for (size_t i = 0; i < 5; ++i) {
+        v4l2_ext_control ctrl{};
+        ctrl.id = ids[i];
+        v4l2_ext_controls ctrls{};
+        ctrls.ctrl_class = V4L2_CTRL_CLASS_CAMERA;
+        ctrls.count = 1;
+        ctrls.controls = &ctrl;
+        if (xioctl(fd, VIDIOC_G_EXT_CTRLS, &ctrls) == 0) {
+            std::cout << names[i] << "=" << ctrl.value64 << (i < 4 ? ", " : "");
+        } else {
+            std::cout << names[i] << "=ERR(" << std::strerror(errno) << ")" << (i < 4 ? ", " : "");
+        }
+    }
+    std::cout << std::endl;
+}
+
+bool applySensorModeOverride(
+    int fd,
+    int sensor_mode,
+    int64_t frame_rate,
+    int64_t exposure = 33333,
+    int64_t gain = 128
+) {
+    bool ok = setV4l2ExtCtrl(fd, 0x009a2065u, 1, "override_enable");
+    if (sensor_mode >= 0) {
+        ok = setV4l2ExtCtrl(fd, 0x009a2008u, sensor_mode, "sensor_mode") && ok;
+    }
+    if (frame_rate > 0) {
+        ok = setV4l2ExtCtrl(fd, 0x009a200bu, frame_rate, "frame_rate") && ok;
+    }
+    if (exposure > 0) {
+        ok = setV4l2ExtCtrl(fd, 0x009a200au, exposure, "exposure") && ok;
+    }
+    if (gain > 0) {
+        ok = setV4l2ExtCtrl(fd, 0x009a2009u, gain, "gain") && ok;
+    }
+    logCameraCtrls(fd, "after_override");
+    return ok;
+}
+
 bool resetV4l2FullFrame(int fd, uint32_t req_w, uint32_t req_h, uint32_t pixfmt, v4l2_format& out_fmt) {
     std::memset(&out_fmt, 0, sizeof(out_fmt));
     out_fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -117,6 +188,25 @@ V4l2CaptureHandle* v4l2_capture_open(
     if (!resetV4l2FullFrame(cap->fd, req_w, req_h, pixfmt, fmt)) {
         v4l2_capture_close(cap);
         return nullptr;
+    }
+
+    const int sensor_mode = (req_w == 1920 && req_h == 1080) ? 2 : -1;
+    const int64_t frame_rate = (req_w == 1920 && req_h == 1080) ? 30000000LL : -1LL;
+    applySensorModeOverride(cap->fd, sensor_mode, frame_rate, 33333, 128);
+
+    // 切完 mode/fps 後再對齊一次格式與 stride，並回讀實際生效值
+    if (!resetV4l2FullFrame(cap->fd, req_w, req_h, pixfmt, fmt)) {
+        v4l2_capture_close(cap);
+        return nullptr;
+    }
+
+    v4l2_format actual_fmt{};
+    actual_fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    if (xioctl(cap->fd, VIDIOC_G_FMT, &actual_fmt) == 0) {
+        fmt = actual_fmt;
+    }
+    else {
+        std::cerr << "[Warn] VIDIOC_G_FMT failed: " << std::strerror(errno) << std::endl;
     }
 
     cap->width = static_cast<int>(fmt.fmt.pix.width);
@@ -244,74 +334,74 @@ void v4l2_capture_close(V4l2CaptureHandle* cap) {
 }
 
 
-// #include "CamController.hpp"
-// #include <chrono>
+#include "CamController.hpp"
+#include <chrono>
 
-// // 建構子
-// CamController::CamController() = default;
+// 建構子
+CamController::CamController() = default;
 
-// // 解構子
-// CamController::~CamController() {
-//     stopStream();
-// }
+// 解構子
+CamController::~CamController() {
+    stopStream();
+}
 
-// // 內部執行緒迴圈實作（注意前面的 CamController::）
-// void CamController::streamLoop() {
-//     cv::Mat tempFrame;
-//     while (isStreaming) {
-//         if (cap.isOpened() && cap.read(tempFrame)) {
+// 內部執行緒迴圈實作（注意前面的 CamController::）
+void CamController::streamLoop() {
+    cv::Mat tempFrame;
+    while (isStreaming) {
+        if (cap.isOpened() && cap.read(tempFrame)) {
             
-//             std::lock_guard<std::mutex> lock(frameMutex);
-//             tempFrame.clone().copyTo(latestFrame);
-//         } else {
-//             std::this_thread::sleep_for(std::chrono::milliseconds(5));
-//         }
-//     }
-// }
+            std::lock_guard<std::mutex> lock(frameMutex);
+            tempFrame.clone().copyTo(latestFrame);
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
+}
 
-// bool CamController::init(int deviceID) {
-//     // 結合 sensor-mode=2、NV12 硬體格式與防阻塞 appsink 的最終版管線
-//     std::string pipeline = 
-//         "nvarguscamerasrc sensor-id=" + std::to_string(deviceID) + " sensor-mode=2 ! "
-//         "video/x-raw(memory:NVMM), width=(int)1920, height=(int)1080, framerate= (fraction)30/1, format=NV12 ! "
-//         "nvvidconv ! "
-//         "video/x-raw, format=(string)BGRx ! "
-//         "videoconvert ! "
-//         "video/x-raw, format=(string)BGR ! "
-//         "appsink drop=true sync=false";
+bool CamController::init(int deviceID) {
+    // 結合 sensor-mode=2、NV12 硬體格式與防阻塞 appsink 的最終版管線
+    std::string pipeline = 
+        "nvarguscamerasrc sensor-id=" + std::to_string(deviceID) + " sensor-mode=2 ! "
+        "video/x-raw(memory:NVMM), width=(int)1920, height=(int)1080, framerate= (fraction)30/1, format=NV12 ! "
+        "nvvidconv ! "
+        "video/x-raw, format=(string)BGRx ! "
+        "videoconvert ! "
+        "video/x-raw, format=(string)BGR ! "
+        "appsink drop=true sync=false";
 
-//     if (!cap.open(pipeline, cv::CAP_GSTREAMER)) {
-//         std::cerr << "[Error] Failed to open Jetson CSI camera via GStreamer!" << std::endl;
-//         return false;
-//     }
+    if (!cap.open(pipeline, cv::CAP_GSTREAMER)) {
+        std::cerr << "[Error] Failed to open Jetson CSI camera via GStreamer!" << std::endl;
+        return false;
+    }
 
-//     std::cout << "[Info] Successfully opened Jetson CSI camera with final pipeline!" << std::endl;
-//     return true;
-// }
+    std::cout << "[Info] Successfully opened Jetson CSI camera with final pipeline!" << std::endl;
+    return true;
+}
 
-// bool CamController::startStream() {
-//     if (isStreaming) return true;
-//     if (!cap.isOpened()) return false;
+bool CamController::startStream() {
+    if (isStreaming) return true;
+    if (!cap.isOpened()) return false;
 
-//     isStreaming = true;
-//     streamThread = std::thread(&CamController::streamLoop, this);
-//     return true;
-// }
+    isStreaming = true;
+    streamThread = std::thread(&CamController::streamLoop, this);
+    return true;
+}
 
-// void CamController::stopStream() {
-//     if (!isStreaming) return;
-//     isStreaming = false;
-//     if (streamThread.joinable()) {
-//         streamThread.join();
-//     }
-//     if (cap.isOpened()) {
-//         cap.release();
-//     }
-// }
+void CamController::stopStream() {
+    if (!isStreaming) return;
+    isStreaming = false;
+    if (streamThread.joinable()) {
+        streamThread.join();
+    }
+    if (cap.isOpened()) {
+        cap.release();
+    }
+}
 
-// bool CamController::getLatestFrame(cv::Mat& outputFrame) {
-//     std::lock_guard<std::mutex> lock(frameMutex);
-//     if (latestFrame.empty()) return false;
-//     latestFrame.copyTo(outputFrame);
-//     return true;
-// }
+bool CamController::getLatestFrame(cv::Mat& outputFrame) {
+    std::lock_guard<std::mutex> lock(frameMutex);
+    if (latestFrame.empty()) return false;
+    latestFrame.copyTo(outputFrame);
+    return true;
+}

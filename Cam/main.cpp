@@ -99,7 +99,7 @@ int main() {
     ISP_SetParamBool(ctx, "DoSharpen", true);
 
     ISP_SetParamAWB(ctx, static_cast<ISP_AWB_Method>(1));
-    ISP_SetParamDenoise(ctx, static_cast<ISP_Denoise_Method>(2));
+    ISP_SetParamDenoise(ctx, static_cast<ISP_Denoise_Method>(1));
 
     const int black = 63;
     const int white = 1023;
