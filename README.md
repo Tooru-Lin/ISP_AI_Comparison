@@ -12,6 +12,7 @@ ISP_AI_Comparison
 ## 🗂 版本更新紀錄
 | 版號 | 更新內容 | 日期 |
 |:--------|:------------|------:|
+| v0.0.30.1222 | 1. Add applying TensorRT functions<br> | 2026/12/22 |
 | v0.0.29.1221 | 1. Add TensorRT build_raw_engine<br> | 2026/12/21 |
 | v0.0.28.1221 | 1. Fix Red channel shift<br> | 2026/12/21 |
 | v0.0.27.1216 | 1. Fix Red channel shift<br> | 2026/12/16 |

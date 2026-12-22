@@ -12,6 +12,10 @@
 #include <omp.h>
 #include <cmath>
 
+#if defined(ENABLE_TENSORRT)
+    #include <NvInfer.h>
+    #include <cuda_runtime_api.h>
+#endif
 
 // 在 includes 之後加入（靠近檔案頂端）
 static void CalLowHigh(const cv::Mat& img, double& lowVal, double& highVal);
@@ -248,11 +252,52 @@ ISP::ErrCode ISP::blackAndWhiteLevelCorrection(cv::Mat& raw, float black_level, 
             return ErrCode::InvalidInput;
         }
 
+
+        if (!raw.empty()) {
+            double r_min = 0.0, r_max = 0.0;
+            cv::minMaxLoc(raw, &r_min, &r_max);
+
+            cv::Mat raw_vis;
+            if (r_max > r_min) {
+                // 用 min-max 拉開對比看輪廓與 Bayer 紋理，避免太暗看不見
+                raw.convertTo(raw_vis, CV_8U, 255.0 / (r_max - r_min), -r_min * 255.0 / (r_max - r_min));
+            }
+            else {
+                raw_vis = cv::Mat::zeros(raw.size(), CV_8U);
+            }
+            cv::imwrite("debug_01_raw_minmax.png", raw_vis);
+
+            // 若是 10-bit 尺度 (0..1023)，也存一份固定除 1023 的版本看真實亮度
+            cv::Mat raw_10b_vis;
+            raw.convertTo(raw_10b_vis, CV_8U, 255.0 / 1023.0);
+            cv::imwrite("debug_01_raw_div1023.png", raw_10b_vis);
+        }
+
+
         // 1. 轉 float 以進行除法
         raw.convertTo(raw, CV_32F);
 
         // 2. 再除以 (white_level - black_level) 以 normalize 到 0~1
         raw = (raw - black_level) / (white_level - black_level);
+
+        if (!raw.empty()) {
+    double r_min = 0.0, r_max = 0.0;
+    cv::minMaxLoc(raw, &r_min, &r_max);
+
+    cv::Mat raw_vis;
+    if (r_max > r_min) {
+        // 用 min-max 拉開對比看輪廓與 Bayer 紋理，避免太暗看不見
+        raw.convertTo(raw_vis, CV_8U, 255.0 / (r_max - r_min), -r_min * 255.0 / (r_max - r_min));
+    } else {
+        raw_vis = cv::Mat::zeros(raw.size(), CV_8U);
+    }
+    cv::imwrite("debug_01_raw_minmax.png", raw_vis);
+
+    // 若是 10-bit 尺度 (0..1023)，也存一份固定除 1023 的版本看真實亮度
+    cv::Mat raw_10b_vis;
+    raw.convertTo(raw_10b_vis, CV_8U, 255.0 / 1023.0);
+    cv::imwrite("debug_01_raw_div1023.png", raw_10b_vis);
+}
 
         return ErrCode::Ok;
     }
@@ -716,27 +761,6 @@ ISP::ErrCode ISP::setAiDenoiseModel(const char* modelPath)
     }
 }
 
-// 用指定 modelPath 直接推論（單次）
-ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
-{
-    try {
-        // 1. 載入模型（若失敗會回傳錯誤）
-        ErrCode ec = setAiDenoiseModel(modelPath);
-        if (ec != ErrCode::Ok) return ec;
-
-        // 2. 執行 denoise
-        return aiDenoise(raw);
-    }
-    catch (const std::exception& ex) {
-        std::cerr << "Exception in aiDenoiseWithModel: " << ex.what() << std::endl;
-        return ErrCode::Exception;
-    }
-    catch (...) {
-        std::cerr << "Unknown exception in aiDenoiseWithModel" << std::endl;
-        return ErrCode::Unknown;
-    }
-}
-
 // 使用已載入模型進行推論
 ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
 {
@@ -955,6 +979,156 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
     }
 }
 
+// 用指定 modelPath 直接推論（單次）
+ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
+{
+    try {
+        // 1. 載入模型（若失敗會回傳錯誤）
+        ErrCode ec = setAiDenoiseModel(modelPath);
+        if (ec != ErrCode::Ok) return ec;
+
+        // 2. 執行 denoise
+        return aiDenoise(raw);
+    }
+    catch (const std::exception& ex) {
+        std::cerr << "Exception in aiDenoiseWithModel: " << ex.what() << std::endl;
+        return ErrCode::Exception;
+    }
+    catch (...) {
+        std::cerr << "Unknown exception in aiDenoiseWithModel" << std::endl;
+        return ErrCode::Unknown;
+    }
+}
+
+#if defined(ENABLE_TENSORRT)
+
+    ISP::ErrCode ISP::setAiDenoiseEngine(const char* enginePath) {
+        try {
+            std::ifstream file(enginePath, std::ios::binary | std::ios::ate);
+            if (!file.is_open()) {
+                std::cerr << "[AI Denoise TRT] 無法開啟 engine: " << enginePath << std::endl;
+                return ErrCode::DemosaicFailed;
+            }
+
+            const std::streamsize size = file.tellg();
+            file.seekg(0, std::ios::beg);
+            std::vector<char> blob(static_cast<size_t>(size));
+            if (!file.read(blob.data(), size)) {
+                std::cerr << "[AI Denoise TRT] 讀取 engine 失敗" << std::endl;
+                return ErrCode::DemosaicFailed;
+            }
+
+            auto impl = std::make_unique<TrtDenoiseImpl>();
+            impl->runtime.reset(nvinfer1::createInferRuntime(impl->logger));
+            if (!impl->runtime) return ErrCode::DemosaicFailed;
+
+            impl->engine.reset(impl->runtime->deserializeCudaEngine(blob.data(), blob.size()));
+            if (!impl->engine) return ErrCode::DemosaicFailed;
+
+            impl->context.reset(impl->engine->createExecutionContext());
+            if (!impl->context) return ErrCode::DemosaicFailed;
+
+            if (cudaStreamCreateWithFlags(&impl->stream, cudaStreamNonBlocking) != cudaSuccess) {
+                return ErrCode::DemosaicFailed;
+            }
+
+            // 假設單入單出（可依 IO tensor 數量改用名字查找）
+            for (int i = 0; i < impl->engine->getNbIOTensors(); ++i) {
+                const char* name = impl->engine->getIOTensorName(i);
+                auto mode = impl->engine->getTensorIOMode(name);
+                if (mode == nvinfer1::TensorIOMode::kINPUT && impl->input_name.empty()) {
+                    impl->input_name = name;
+                }
+                else if (mode == nvinfer1::TensorIOMode::kOUTPUT && impl->output_name.empty()) {
+                    impl->output_name = name;
+                }
+            }
+            if (impl->input_name.empty() || impl->output_name.empty()) {
+                std::cerr << "[AI Denoise TRT] 找不到 input/output tensor 名稱" << std::endl;
+                return ErrCode::DemosaicFailed;
+            }
+
+            trt_impl_ = std::move(impl);
+            ai_backend_ = AiBackend::TensorRT;
+            ai_model_path = enginePath;
+            return ErrCode::Ok;
+        }
+        catch (const std::exception& e) {
+            std::cerr << "[AI Denoise TRT] Exception: " << e.what() << std::endl;
+            return ErrCode::Exception;
+        }
+    }
+
+    ISP::ErrCode ISP::aiDenoiseTrt(cv::Mat& raw) {
+        if (raw.empty()) return ErrCode::EmptyImage;
+        if (!trt_impl_ || !trt_impl_->context) {
+            std::cerr << "aiDenoiseTrt: Engine not initialized! Call setAiDenoiseEngine first." << std::endl;
+            return ErrCode::InvalidInput;
+        }
+
+        gammaCorrection(raw, 2.2f);
+
+        std::vector<float> host_in;
+        int h2 = 0, w2 = 0;
+        if (!packBayerToNchw(raw, host_in, h2, w2)) {
+            gammaCorrection(raw, 1.0f / 2.2f);
+            return ErrCode::InvalidInput;
+        }
+
+        auto* ctx = trt_impl_->context.get();
+        nvinfer1::Dims in_dims{ 4, {1, 4, h2, w2} };
+        if (!ctx->setInputShape(trt_impl_->input_name.c_str(), in_dims)) {
+            std::cerr << "[AI Denoise TRT] setInputShape 失敗 (" << h2 << "x" << w2 << ")" << std::endl;
+            return ErrCode::DenoiseFailed;
+        }
+
+        const size_t in_bytes = host_in.size() * sizeof(float);
+        if (trt_impl_->cap_input_bytes < in_bytes) {
+            if (trt_impl_->d_input) cudaFree(trt_impl_->d_input);
+            if (cudaMalloc(&trt_impl_->d_input, in_bytes) != cudaSuccess) return ErrCode::DenoiseFailed;
+            trt_impl_->cap_input_bytes = in_bytes;
+        }
+
+        nvinfer1::Dims out_dims = ctx->getTensorShape(trt_impl_->output_name.c_str());
+        if (out_dims.nbDims != 4 || out_dims.d[1] != 4) {
+            std::cerr << "[AI Denoise TRT] 非預期的輸出維度" << std::endl;
+            return ErrCode::DenoiseFailed;
+        }
+        const int out_h2 = static_cast<int>(out_dims.d[2]);
+        const int out_w2 = static_cast<int>(out_dims.d[3]);
+        const size_t out_elems = static_cast<size_t>(out_dims.d[0]) * 4 * out_h2 * out_w2;
+        const size_t out_bytes = out_elems * sizeof(float);
+
+        if (trt_impl_->cap_output_bytes < out_bytes) {
+            if (trt_impl_->d_output) cudaFree(trt_impl_->d_output);
+            if (cudaMalloc(&trt_impl_->d_output, out_bytes) != cudaSuccess) return ErrCode::DenoiseFailed;
+            trt_impl_->cap_output_bytes = out_bytes;
+        }
+
+        cudaMemcpyAsync(trt_impl_->d_input, host_in.data(), in_bytes, cudaMemcpyHostToDevice, trt_impl_->stream);
+        ctx->setTensorAddress(trt_impl_->input_name.c_str(), trt_impl_->d_input);
+        ctx->setTensorAddress(trt_impl_->output_name.c_str(), trt_impl_->d_output);
+
+        if (!ctx->enqueueV3(trt_impl_->stream)) {
+            std::cerr << "[AI Denoise TRT] enqueueV3 失敗" << std::endl;
+            return ErrCode::DenoiseFailed;
+        }
+
+        std::vector<float> host_out(out_elems);
+        cudaMemcpyAsync(host_out.data(), trt_impl_->d_output, out_bytes, cudaMemcpyDeviceToHost, trt_impl_->stream);
+        cudaStreamSynchronize(trt_impl_->stream);
+
+        unpackNchwToBayer(host_out.data(), out_h2, out_w2, raw);
+        gammaCorrection(raw, 1.0f / 2.2f);
+        return ErrCode::Ok;
+    }
+
+    ISP::ErrCode ISP::aiDenoiseWithEngine(cv::Mat& raw, const char* enginePath) {
+        ErrCode ec = setAiDenoiseEngine(enginePath);
+        if (ec != ErrCode::Ok) return ec;
+        return aiDenoiseTrt(raw);
+}
+#endif
 
 // ========================================
 // 功能：色彩校正 (Color Correction Matrix)
@@ -1159,74 +1333,6 @@ ISP::ErrCode ISP::normalizeExposureByP50_RGGB(cv::Mat& img_float, float Target_P
     }
 }
 
-
-
-
-// ========================================
-// 功能：色調映射與 Gamma 校正
-// 說明：將影像應用 gamma 校正以調整亮度和對比度
-// 步驟：
-//   1. 檢查並清理無效值 (負值、NaN、過大值)
-//   2. 套用 Gamma 校正 (pow(img, 1/gamma))
-//   3. Clip 到 0~1 範圍
-// 輸入參數：
-//   - img: 輸入影像 (會被修改)
-//   - gamma: Gamma 值 (預設 1.0)
-// 輸出參數：
-//   - img: 修改後的影像
-// 回傳：
-//   - ErrCode::Ok 成功
-//   - ErrCode::EmptyImage 影像為空
-//   - ErrCode::ToneMappingFailed 色調映射失敗
-//   - ErrCode::Exception 例外發生
-//   - ErrCode::Unknown 未知錯誤
-// ========================================
-//ISP::ErrCode ISP::applyToneMapping(cv::Mat& img_float, float gamma) {
-//    try {
-//        // 防呆：檢查輸入
-//        if (img_float.empty()) {
-//            return ErrCode::EmptyImage;
-//        }
-//        if (gamma <= 0.0f) {
-//            return ErrCode::InvalidInput;
-//        }
-//
-//        cv::Mat tmp = img_float.clone();
-//
-//        // 1. 拆成通道並清理無效值
-//        std::vector<cv::Mat> channels;
-//        cv::split(tmp, channels);
-//
-//        for (auto& c : channels) {
-//            // 負值設 0 (防止負數影響 gamma 計算)
-//            c.setTo(0, c < 0);
-//
-//            // 避免 NaN
-//            cv::patchNaNs(c, 0.0);
-//
-//            // 避免過大 (防止浮點溢位)
-//            cv::threshold(c, c, 1e6, 1e6, cv::THRESH_TRUNC);
-//        }
-//        cv::merge(channels, tmp);
-//
-//        // 2. 套用 Gamma 校正
-//        cv::pow(tmp, 1.0 / gamma, img_float);
-//
-//        // 3. Clip 到 0~1 範圍
-//        cv::threshold(img_float, img_float, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
-//        cv::threshold(img_float, img_float, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
-//
-//        return ErrCode::Ok;
-//    }
-//    catch (const std::exception& ex) {
-//        std::cerr << "Exception in applyToneMapping: " << ex.what() << std::endl;
-//        return ErrCode::GammaFailed;
-//    }
-//    catch (...) {
-//        std::cerr << "Unknown exception in applyToneMapping" << std::endl;
-//        return ErrCode::Unknown;
-//    }
-//}
 
 
 ISP::ErrCode ISP::gammaCorrection(cv::Mat& img, float gamma_val) {
@@ -1613,6 +1719,7 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
         ec = ISP::normalizeExposureByP50_RGGB(raw32, Norm_Target);
         if (ec != ISP::ErrCode::Ok) {
             std::cerr << "calExposureGainByP50_RGGB failed with ErrCode=" << static_cast<int>(ec) << std::endl;
+            return ec;
         }
     }
     
@@ -1638,7 +1745,7 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
             std::ifstream mf(modelPath.c_str());
             if (!mf.good()) {
                 std::cerr << "AI model not found: " << modelPath << std::endl;
-                return ISP::ErrCode::DemosaicFailed;
+                return ISP::ErrCode::InvalidInput;
             }
             mf.close();
 
@@ -1707,4 +1814,68 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
     cv::threshold(bgr32, bgr32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
     return ISP::ErrCode::Ok;
+}
+
+bool packBayerToNchw(const cv::Mat& raw, std::vector<float>& out_nchw, int& out_h2, int& out_w2) {
+    cv::Mat inputMat;
+    if (raw.type() == CV_32F) {
+        inputMat = raw;
+    }
+    else if (raw.type() == CV_16U) {
+        raw.convertTo(inputMat, CV_32F, 1.0 / 65535.0);
+    }
+    else if (raw.type() == CV_8U) {
+        raw.convertTo(inputMat, CV_32F, 1.0 / 255.0);
+    }
+    else {
+        return false;
+    }
+
+    if (inputMat.channels() != 1) return false;
+    const int H = inputMat.rows;
+    const int W = inputMat.cols;
+    if ((H % 2) != 0 || (W % 2) != 0) return false;
+
+    out_h2 = H / 2;
+    out_w2 = W / 2;
+    const size_t plane = static_cast<size_t>(out_h2) * out_w2;
+    out_nchw.resize(4 * plane);
+
+    float* pR = out_nchw.data();
+    float* pG1 = pR + plane;
+    float* pG2 = pG1 + plane;
+    float* pB = pG2 + plane;
+
+    for (int y = 0; y < out_h2; ++y) {
+        const float* row0 = inputMat.ptr<float>(y * 2);
+        const float* row1 = inputMat.ptr<float>(y * 2 + 1);
+        for (int x = 0; x < out_w2; ++x) {
+            const size_t idx = static_cast<size_t>(y) * out_w2 + x;
+            pR[idx] = row0[x * 2];
+            pG1[idx] = row0[x * 2 + 1];
+            pG2[idx] = row1[x * 2];
+            pB[idx] = row1[x * 2 + 1];
+        }
+    }
+    return true;
+}
+
+void unpackNchwToBayer(const float* src_nchw, int h2, int w2, cv::Mat& raw) {
+    const size_t plane = static_cast<size_t>(h2) * w2;
+    const float* pR = src_nchw;
+    const float* pG1 = pR + plane;
+    const float* pG2 = pG1 + plane;
+    const float* pB = pG2 + plane;
+
+    for (int y = 0; y < h2; ++y) {
+        float* row0 = raw.ptr<float>(y * 2);
+        float* row1 = raw.ptr<float>(y * 2 + 1);
+        for (int x = 0; x < w2; ++x) {
+            const size_t idx = static_cast<size_t>(y) * w2 + x;
+            row0[x * 2] = pR[idx];
+            row0[x * 2 + 1] = pG1[idx];
+            row1[x * 2] = pG2[idx];
+            row1[x * 2 + 1] = pB[idx];
+        }
+    }
 }

@@ -44,6 +44,94 @@ void printFloatMatStats(const char* name, const cv::Mat& mat) {
         << " mean0=" << mean_v[0]
         << std::endl;
 }
+//
+//struct LoadedRawDump {
+//    cv::Mat raw32;              // CV_32FC1, size: height x width
+//    int width = 0;
+//    int height = 0;
+//    int exposure = 0;
+//    int gain = 0;
+//    float black = 0.0f;
+//    float white = 1023.0f;
+//    float norm_target = 0.18f;
+//    std::vector<float> cam_mul = { 1.0f, 1.0f, 1.0f };
+//};
+//
+//static bool loadRawDumpWithMeta(const std::string& bin_path,
+//    const std::string& meta_path,
+//    LoadedRawDump& out) {
+//    std::ifstream mfs(meta_path);
+//    if (!mfs.is_open()) {
+//        std::cerr << "[loadRawDumpWithMeta] failed to open meta: " << meta_path << "\n";
+//        return false;
+//    }
+//
+//    std::string line;
+//    while (std::getline(mfs, line)) {
+//        auto pos = line.find('=');
+//        if (pos == std::string::npos) continue;
+//        std::string key = line.substr(0, pos);
+//        std::string val = line.substr(pos + 1);
+//
+//        if (key == "width") out.width = std::stoi(val);
+//        else if (key == "height") out.height = std::stoi(val);
+//        else if (key == "exposure") out.exposure = std::stoi(val);
+//        else if (key == "gain") out.gain = std::stoi(val);
+//        else if (key == "black") out.black = std::stof(val);
+//        else if (key == "white") out.white = std::stof(val);
+//        else if (key == "target_luma") out.norm_target = std::stof(val);
+//        else if (key == "cam_mul") {
+//            out.cam_mul.clear();
+//            std::stringstream ss(val);
+//            std::string item;
+//            while (std::getline(ss, item, ',')) {
+//                if (!item.empty()) {
+//                    out.cam_mul.push_back(std::stof(item));
+//                }
+//            }
+//        }
+//    }
+//
+//    if (out.width <= 0 || out.height <= 0) {
+//        std::cerr << "[loadRawDumpWithMeta] invalid width/height in meta\n";
+//        return false;
+//    }
+//
+//    std::ifstream ifs(bin_path, std::ios::binary | std::ios::ate);
+//    if (!ifs.is_open()) {
+//        std::cerr << "[loadRawDumpWithMeta] failed to open bin: " << bin_path << "\n";
+//        return false;
+//    }
+//
+//    const size_t expected_bytes = static_cast<size_t>(out.width) *
+//        static_cast<size_t>(out.height) * sizeof(float);
+//    const size_t file_bytes = static_cast<size_t>(ifs.tellg());
+//    if (file_bytes != expected_bytes) {
+//        std::cerr << "[loadRawDumpWithMeta] byte size mismatch: got " << file_bytes
+//            << ", expected " << expected_bytes << "\n";
+//        return false;
+//    }
+//
+//    ifs.seekg(0, std::ios::beg);
+//    out.raw32.create(out.height, out.width, CV_32FC1);
+//    ifs.read(reinterpret_cast<char*>(out.raw32.data),
+//        static_cast<std::streamsize>(expected_bytes));
+//
+//    if (!ifs) {
+//        std::cerr << "[loadRawDumpWithMeta] failed while reading bin data\n";
+//        return false;
+//    }
+//
+//    // 若 meta 裡的 cam_mul 多於 3 個（例如 4 個），視需要保留前 3 個或依 ISP::measure 需求調整
+//    if (out.cam_mul.size() > 3) {
+//        out.cam_mul.resize(3);
+//    }
+//    else if (out.cam_mul.empty()) {
+//        out.cam_mul = { 1.0f, 1.0f, 1.0f };
+//    }
+//
+//    return true;
+//}
 
 int main() {
 
@@ -71,17 +159,28 @@ int main() {
         cam_rgb,                    // 輸出 3x3 相機 RGB→相機 RGB 矩陣
         raw32);
 
-    //if (ec != ISP::ErrCode::Ok || raw32.empty()) {
-    //    std::cerr << "Failed to load raw file. ErrCode=" << static_cast<int>(ec) << std::endl;
+    if (ec != ISP::ErrCode::Ok || raw32.empty()) {
+        std::cerr << "Failed to load raw file. ErrCode=" << static_cast<int>(ec) << std::endl;
+        return -1;
+    }
+
+    //LoadedRawDump dump;
+    //const std::string bin_path =
+    //    "C:/Users/eevo1/OneDrive/Desktop/ISP_AI_Comparison/isp_traditional/capture_01_raw32f_640x480.bin";
+    //const std::string meta_path =
+    //    "C:/Users/eevo1/OneDrive/Desktop/ISP_AI_Comparison/isp_traditional/capture_01_raw32f.meta";
+
+    //if (!loadRawDumpWithMeta(bin_path, meta_path, dump)) {
     //    return -1;
     //}
 
+    
 
     // 1. 設定各階段開關（依需求調整 true / false）
     if (isp.setParamBool("DoWhiteBlackLevel", true) != ISP::ErrCode::Ok ||
         isp.setParamBool("DoAWB", true) != ISP::ErrCode::Ok ||
         isp.setParamBool("DoDenoise", true) != ISP::ErrCode::Ok ||
-        isp.setParamBool("DoNormalize", false) != ISP::ErrCode::Ok ||
+        isp.setParamBool("DoNormalize", true) != ISP::ErrCode::Ok ||
         isp.setParamBool("DoDemosaic", true) != ISP::ErrCode::Ok ||
         isp.setParamBool("DoCCM", true) != ISP::ErrCode::Ok ||
         isp.setParamBool("DoGamma", true) != ISP::ErrCode::Ok ||
@@ -92,19 +191,32 @@ int main() {
 
     // 2. 設定 AWB 與 Denoise 方法
     if (isp.setParamAWB(ISP::AWB_Method::Default) != ISP::ErrCode::Ok ||
-        isp.setParamDenoise(ISP::Denoise_Method::AI) != ISP::ErrCode::Ok) {
+        isp.setParamDenoise(ISP::Denoise_Method::Default) != ISP::ErrCode::Ok) {
         std::cerr << "Failed to configure ISP method parameters." << std::endl;
         return -1;
     }
 
     cv::Mat bgr32;
-    isp.measure(raw32, bgr32, height, width, black, white, 0.18, cam_mul, cam_rgb, modelPath);
+    //ec = isp.measure(raw32, bgr32, height, width, black, white, 0.18, cam_mul, cam_rgb, modelPath);
+
+    ISP::ErrCode err = isp.measure(
+        raw32,
+        bgr32,
+        height,
+        width,
+        black,
+        white,
+        0.4,
+        cam_mul,
+        cam_rgb,
+        modelPath
+    );
 
     isp.showPreview(bgr32, "White Level Normalization", 0.5);
 
 
-    printFloatMatStats("raw32_after", raw32);
-    printFloatMatStats("bgr32_after", bgr32);
+    //printFloatMatStats("raw32_after", raw32);
+    //printFloatMatStats("bgr32_after", bgr32);
 
 
     // *****************************************************

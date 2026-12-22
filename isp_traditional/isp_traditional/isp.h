@@ -30,6 +30,14 @@ public:
     enum class AWB_Method { Default = 1, GrayWorld = 2, WhitePoint = 3 };
     enum class Denoise_Method { Default = 1, AI = 2 };
 
+#if defined(ENABLE_TENSORRT)
+    enum class AiBackend {
+        None,
+        OnnxRuntime,
+        TensorRT
+    };
+#endif
+
     // Constructor
     ISP() {
         // ----------------- Bool 參數 map -----------------
@@ -143,6 +151,9 @@ public:
     // ISP_native_api.h
     ErrCode setAiDenoiseModel(const char* modelPath);
     ErrCode aiDenoiseWithModel(cv::Mat& raw, const char* modelPath);
+    ErrCode setAiDenoiseEngine(const char* enginePath);
+    ErrCode aiDenoiseWithEngine(cv::Mat& raw, const char* enginePath);
+    ErrCode aiDenoiseTrt(cv::Mat& raw);
     // 若想先設定再呼叫：
     ErrCode aiDenoise(cv::Mat& raw);
 
@@ -172,4 +183,10 @@ private:
 
     std::string ort_input_name;
     std::string ort_output_name;
+
+#if defined(ENABLE_TENSORRT)
+    struct TrtDenoiseImpl;
+    std::unique_ptr<TrtDenoiseImpl> trt_impl_;
+    AiBackend ai_backend_ = AiBackend::None;
+#endif
 };
