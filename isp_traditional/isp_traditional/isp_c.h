@@ -1,8 +1,8 @@
 #pragma once
 
 // ========================================
-// ISP C »y¨¥¥]¸Ë¼h (extern "C" DLL Interface)
-// ¨Ï¥Î C »y¨¥­·®æªº±µ¤f¡A¤¹³\¸ó»y¨¥½Õ¥Î
+// ISP C ï¿½yï¿½ï¿½ï¿½]ï¿½Ë¼h (extern "C" DLL Interface)
+// ï¿½Ï¥ï¿½ C ï¿½yï¿½ï¿½ï¿½ï¿½ï¿½æªºï¿½ï¿½ï¿½fï¿½Aï¿½ï¿½ï¿½\ï¿½ï¿½yï¿½ï¿½ï¿½Õ¥ï¿½
 // ========================================
 
 #ifdef _WIN32
@@ -20,7 +20,7 @@ extern "C" {
 #endif
 
     // ========================================
-    // ¿ù»~½X©w¸q (ErrCode Âà¬° int)
+    // ï¿½ï¿½ï¿½~ï¿½Xï¿½wï¿½q (ErrCode ï¿½à¬° int)
     // ========================================
     typedef enum {
         ISP_OK = 0,
@@ -37,7 +37,7 @@ extern "C" {
         ISP_Unknown = 11
     } ISP_ErrCode;
 
-    // AWB ¤èªkªTÁ|
+    // AWB ï¿½ï¿½kï¿½Tï¿½|
     typedef enum ISP_AWB_Method {
         ISP_AWB_Default = 1,
         ISP_AWB_GrayWorld = 2,
@@ -47,18 +47,21 @@ extern "C" {
     typedef enum ISP_Denoise_Method {
         ISP_Denoise_Default = 1,
         ISP_Denoise_AI = 2
+#if defined(ENABLE_TENSORRT)
+        , ISP_Denoise_AI_TensorRT = 3
+#endif
     } ISP_Denoise_Method;
 
     // ========================================
-    // ISP ¼v¹³³B²z¤W¤U¤åµ²ºcÅé
-    // ¥Î©ó«O¦s C++ ISP ª«¥ó«ü°w
+    // ISP ï¿½vï¿½ï¿½ï¿½Bï¿½zï¿½Wï¿½Uï¿½åµ²ï¿½cï¿½ï¿½
+    // ï¿½Î©ï¿½Oï¿½s C++ ISP ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½w
     // ========================================
     typedef struct ISP_Context {
-        void* isp_instance;  // «ü¦V C++ ISP ª«¥óªº«ü°w
+        void* isp_instance;  // ï¿½ï¿½ï¿½V C++ ISP ï¿½ï¿½ï¿½óªº«ï¿½ï¿½w
     } ISP_Context;
 
     // ========================================
-    // Mat ¸ê®Æµ²ºc (Â²¤Æª©¥»¡A¥Î©ó¸ó DLL Ãä¬É)
+    // Mat ï¿½ï¿½Æµï¿½ï¿½c (Â²ï¿½Æªï¿½ï¿½ï¿½ï¿½Aï¿½Î©ï¿½ï¿½ DLL ï¿½ï¿½ï¿½)
     // ========================================
     typedef struct {
         unsigned char* data;
@@ -66,7 +69,7 @@ extern "C" {
         int cols;
         int channels;
         int type;  // OpenCV type (CV_8U, CV_32F, etc.)
-        int step;  // ¦æ¨Bªø (bytes)
+        int step;  // ï¿½ï¿½Bï¿½ï¿½ (bytes)
     } ISP_Mat;
 
     extern "C" ISP_API void FreeISPMat(ISP_Mat* mat) {
@@ -82,32 +85,32 @@ extern "C" {
         mat->step = 0;
     }
     // ========================================
-    // ¥Í©R¶g´ÁºÞ²z¨ç¼Æ
+    // ï¿½Í©Rï¿½gï¿½ï¿½ï¿½Þ²zï¿½ï¿½ï¿½
     // ========================================
 
-    // ³Ð«Ø ISP ¤W¤U¤å
+    // ï¿½Ð«ï¿½ ISP ï¿½Wï¿½Uï¿½ï¿½
     ISP_API ISP_Context* ISP_Create(void);
 
-    // ¾P·´ ISP ¤W¤U¤å
+    // ï¿½Pï¿½ï¿½ ISP ï¿½Wï¿½Uï¿½ï¿½
     ISP_API void ISP_Destroy(ISP_Context* ctx);
 
     // ========================================
-    // °Ñ¼Æ¾Þ§@¨ç¼Æ
+    // ï¿½Ñ¼Æ¾Þ§@ï¿½ï¿½ï¿½
     // ========================================
 
-    /* ³]©w Bool °Ñ¼Æ¡]¨Ò¦p "DoAWB", "DoDenoise", "DoCCM" µ¥¡^ */
+    /* ï¿½]ï¿½w Bool ï¿½Ñ¼Æ¡]ï¿½Ò¦p "DoAWB", "DoDenoise", "DoCCM" ï¿½ï¿½ï¿½^ */
     ISP_ErrCode ISP_SetParamBool(ISP_Context* ctx, const char* key, bool value);
 
-    /* ³]©w AWB ¤èªk */
+    /* ï¿½]ï¿½w AWB ï¿½ï¿½k */
     ISP_ErrCode ISP_SetParamAWB(ISP_Context* ctx, ISP_AWB_Method method);
 
-    /* ³]©w Denoise ¤èªk */
+    /* ï¿½]ï¿½w Denoise ï¿½ï¿½k */
     ISP_ErrCode ISP_SetParamDenoise(ISP_Context* ctx, ISP_Denoise_Method method);
     // ========================================
-    // ¼v¹³³B²z¨ç¼Æ
+    // ï¿½vï¿½ï¿½ï¿½Bï¿½zï¿½ï¿½ï¿½
     // ========================================
 
-    // ±q RAW ÀÉ®×¥[¸ü¼v¹³
+    // ï¿½q RAW ï¿½É®×¥[ï¿½ï¿½ï¿½vï¿½ï¿½
     ISP_API ISP_ErrCode ISP_LoadRawWithLibRaw(
         ISP_Context* ctx,
         const char* filename,
@@ -115,11 +118,11 @@ extern "C" {
         int* height,
         int* black,
         int* white,
-        float* cam_mul,      // ¿é¥X¡G4 ­Ó float ªº°}¦C
-        ISP_Mat* cam_rgb,   // ¿é¥X¡G3x3 ¯x°}
-        ISP_Mat* raw32);     // ¿é¥X¡G­ì©l¼v¹³
+        float* cam_mul,      // ï¿½ï¿½Xï¿½G4 ï¿½ï¿½ float ï¿½ï¿½ï¿½}ï¿½C
+        ISP_Mat* cam_rgb,   // ï¿½ï¿½Xï¿½G3x3 ï¿½xï¿½}
+        ISP_Mat* raw32);     // ï¿½ï¿½Xï¿½Gï¿½ï¿½lï¿½vï¿½ï¿½
 
-    // ¶Â¥Õ¹q¥­®Õ¥¿
+    // ï¿½Â¥Õ¹qï¿½ï¿½ï¿½Õ¥ï¿½
     ISP_API ISP_ErrCode ISP_BlackAndWhiteLevelCorrection(
         ISP_Context* ctx,
         ISP_Mat* raw,
@@ -140,25 +143,25 @@ extern "C" {
         ISP_Mat* raw,
         ISP_Mat* out_bgr32);
 
-    // ­pºâ¦â±m®Õ¥¿¯x°} (CCM)¡A¤½¦¡¡Gccm = xyz_srgb * cam_xyz
+    // ï¿½pï¿½ï¿½ï¿½mï¿½Õ¥ï¿½ï¿½xï¿½} (CCM)ï¿½Aï¿½ï¿½ï¿½ï¿½ï¿½Gccm = xyz_srgb * cam_xyz
     ISP_API ISP_ErrCode ISP_CalculateCCM(
-        ISP_Mat* xyz_srgb,    // ¿é¤J¡GXYZ¡÷sRGB ¯x°} (3x3)
-        ISP_Mat* cam_xyz,     // ¿é¤J¡G¬Û¾÷ RGB¡÷XYZ ¯x°} (3x3)
-        ISP_Mat* out_ccm);    // ¿é¥X¡G­pºâµ²ªGªº CCM ¯x°} (3x3)
+        ISP_Mat* xyz_srgb,    // ï¿½ï¿½Jï¿½GXYZï¿½ï¿½sRGB ï¿½xï¿½} (3x3)
+        ISP_Mat* cam_xyz,     // ï¿½ï¿½Jï¿½Gï¿½Û¾ï¿½ RGBï¿½ï¿½XYZ ï¿½xï¿½} (3x3)
+        ISP_Mat* out_ccm);    // ï¿½ï¿½Xï¿½Gï¿½pï¿½âµ²ï¿½Gï¿½ï¿½ CCM ï¿½xï¿½} (3x3)
 
-    // ¦â±m®Õ¥¿
+    // ï¿½ï¿½mï¿½Õ¥ï¿½
     ISP_API ISP_ErrCode ISP_ColorCorrection(
         ISP_Context* ctx,
         ISP_Mat* img,
         ISP_Mat* ccm);
 
-    // ®M¥Î pre_mul
+    // ï¿½Mï¿½ï¿½ pre_mul
     ISP_API ISP_ErrCode ISP_ApplyPreMul(
         ISP_Context* ctx,
         ISP_Mat* img,
         const float* pre_mul);
 
-    // ­pºâ AWB Gain - Gray World
+    // ï¿½pï¿½ï¿½ AWB Gain - Gray World
     ISP_API ISP_ErrCode ISP_CalAWBGain_GrayWorld(
         ISP_Context* ctx,
         ISP_Mat* img,
@@ -166,7 +169,7 @@ extern "C" {
         double* gain_G,
         double* gain_B);
 
-    // ­pºâ AWB Gain - White Patch
+    // ï¿½pï¿½ï¿½ AWB Gain - White Patch
     ISP_API ISP_ErrCode ISP_CalAWBGain_WhitePatch(
         ISP_Context* ctx,
         ISP_Mat* img,
@@ -174,7 +177,7 @@ extern "C" {
         double* gain_G,
         double* gain_B);
 
-    // ®M¥Î AWB Gain
+    // ï¿½Mï¿½ï¿½ AWB Gain
     ISP_API ISP_ErrCode ISP_ApplyAWBGain(
         ISP_Context* ctx,
         ISP_Mat* raw,
@@ -184,31 +187,31 @@ extern "C" {
         double gainG,
         double gainB);
 
-    // ¨Ï¥Î P50 «G«×°µÃn¥ú®Õ¥¿
+    // ï¿½Ï¥ï¿½ P50 ï¿½Gï¿½×°ï¿½ï¿½nï¿½ï¿½ï¿½Õ¥ï¿½
     //ISP_API ISP_ErrCode ISP_NormalizeExposureByP50(
     //    ISP_Context* ctx,
     //    ISP_Mat* img,
     //    float Target_P50);
 
-    //// ¨Ï¥Î P50 «G«×°µÃn¥ú®Õ¥¿
+    //// ï¿½Ï¥ï¿½ P50 ï¿½Gï¿½×°ï¿½ï¿½nï¿½ï¿½ï¿½Õ¥ï¿½
     ISP_API ISP_ErrCode ISP_NormalizeExposureByP50_RGGB(
         ISP_Context* ctx,
         ISP_Mat* img,
         float Target_P50);
 
-    // ¦â½Õ¬M®g
+    // ï¿½ï¿½Õ¬Mï¿½g
     ISP_API ISP_ErrCode ISP_GammaCorrection(
         ISP_Context* ctx,
         ISP_Mat* img,
         float gamma);
 
-    // ¾U¤Æ
+    // ï¿½Uï¿½ï¿½
     ISP_API ISP_ErrCode ISP_Sharpening(
         ISP_Context* ctx,
         ISP_Mat* img,
         double sharpening_level);
 
-    // ¹wÄý
+    // ï¿½wï¿½ï¿½
     ISP_API ISP_ErrCode ISP_ShowPreview(
         ISP_Context* ctx,
         ISP_Mat* img,
@@ -217,38 +220,38 @@ extern "C" {
         int auto_contrast);
 
     // ========================================
-    // Mat ºÞ²z¨ç¼Æ
+    // Mat ï¿½Þ²zï¿½ï¿½ï¿½
     // ========================================
 
-    // ³Ð«Ø Mat
+    // ï¿½Ð«ï¿½ Mat
     ISP_API ISP_Mat* ISP_Mat_Create(int rows, int cols, int type);
 
-    // ÄÀ©ñ Mat
+    // ï¿½ï¿½ï¿½ï¿½ Mat
     ISP_API void ISP_Mat_Release(ISP_Mat* mat);
 
-    // ½Æ»s Mat
+    // ï¿½Æ»s Mat
     ISP_API ISP_Mat* ISP_Mat_Clone(ISP_Mat* mat);
 
-    // ¨ú±o Mat ¸ê°T
+    // ï¿½ï¿½ï¿½o Mat ï¿½ï¿½T
     ISP_API void ISP_Mat_GetInfo(ISP_Mat* mat, int* rows, int* cols, int* channels, int* type);
 
-    // ³]©w/¸ü¤J ONNX ¼Ò«¬¡]¦s¦b©ó ISP ª«¥ó¤º¡^
-    // ctx: ISP ¤W¤U¤å
-    // modelPath: NULL µ²§Àªº¸ô®|¦r¦ê (ANSI)
-    // ¦^¶Ç ISP_ErrCode
+    // ï¿½]ï¿½w/ï¿½ï¿½ï¿½J ONNX ï¿½Ò«ï¿½ï¿½]ï¿½sï¿½bï¿½ï¿½ ISP ï¿½ï¿½ï¿½ó¤º¡^
+    // ctx: ISP ï¿½Wï¿½Uï¿½ï¿½
+    // modelPath: NULL ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½|ï¿½rï¿½ï¿½ (ANSI)
+    // ï¿½^ï¿½ï¿½ ISP_ErrCode
     ISP_API ISP_ErrCode ISP_SetAiDenoiseModel(ISP_Context* ctx, const char* modelPath);
 
-    // ¨Ï¥Î«ü©w modelPath °µ¤@¦¸©Ê±À½×¡]¤£­×§ï ctx ªº¤w¸ü¤J¼Ò«¬¡^
-    // raw: ¿é¤J Bayer ©Î raw Mat¡]¥Ñ©I¥sºÝ«OÃÒ®æ¦¡¡^
-    // out_bgr32: ¿é¥X 3-channel CV_32F BGR¡]¥Ñ¨ç¦¡°t¸m¡A©I¥sºÝ­t³d ISP_Mat_Release¡^
-    // modelPath: ­Y¬° NULL¡A¦æ¬°µ¥¦P ISP_AiDenoise¡]¨Ï¥Î¤w¸ü¤J¼Ò«¬¡^
-    // ¦^¶Ç ISP_ErrCode
+    // ï¿½Ï¥Î«ï¿½ï¿½w modelPath ï¿½ï¿½ï¿½@ï¿½ï¿½ï¿½Ê±ï¿½ï¿½×¡]ï¿½ï¿½ï¿½×§ï¿½ ctx ï¿½ï¿½ï¿½wï¿½ï¿½ï¿½Jï¿½Ò«ï¿½ï¿½^
+    // raw: ï¿½ï¿½J Bayer ï¿½ï¿½ raw Matï¿½]ï¿½Ñ©Iï¿½sï¿½Ý«Oï¿½Ò®æ¦¡ï¿½^
+    // out_bgr32: ï¿½ï¿½X 3-channel CV_32F BGRï¿½]ï¿½Ñ¨ç¦¡ï¿½tï¿½mï¿½Aï¿½Iï¿½sï¿½Ý­tï¿½d ISP_Mat_Releaseï¿½^
+    // modelPath: ï¿½Yï¿½ï¿½ NULLï¿½Aï¿½æ¬°ï¿½ï¿½ï¿½P ISP_AiDenoiseï¿½]ï¿½Ï¥Î¤wï¿½ï¿½ï¿½Jï¿½Ò«ï¿½ï¿½^
+    // ï¿½^ï¿½ï¿½ ISP_ErrCode
     ISP_API ISP_ErrCode ISP_AiDenoiseWithModel(
         ISP_Context* ctx,
         ISP_Mat* raw,
         const char* modelPath);
 
-    // ¨Ï¥Î¥ý«e³z¹L ISP_SetAiDenoiseModel ¸ü¤Jªº¼Ò«¬¶i¦æ±À½×
+    // ï¿½Ï¥Î¥ï¿½ï¿½eï¿½zï¿½L ISP_SetAiDenoiseModel ï¿½ï¿½ï¿½Jï¿½ï¿½ï¿½Ò«ï¿½ï¿½iï¿½ï¿½ï¿½ï¿½ï¿½
     ISP_API ISP_ErrCode ISP_AiDenoise(
         ISP_Context* ctx,
         ISP_Mat* raw);

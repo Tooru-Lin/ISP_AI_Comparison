@@ -11,6 +11,8 @@
 #include <onnxruntime_cxx_api.h>
 #include <omp.h>
 #include <cmath>
+#include <mutex>
+#include <fstream>
 
 #if defined(ENABLE_TENSORRT)
     #include <NvInfer.h>
@@ -21,8 +23,9 @@
 static void CalLowHigh(const cv::Mat& img, double& lowVal, double& highVal);
 // 取前幾大均值
 static double getBiggestMean(const cv::Mat& channel, double ratio = 0.05);
-
-
+static bool packBayerToNchw(const cv::Mat& raw, std::vector<float>& out_nchw, int& out_h2, int& out_w2);
+static void unpackNchwToBayer(const float* src_nchw, int h2, int w2, cv::Mat& raw);
+static void cropNchw2D(const float* src, int c, int src_h, int src_w, std::vector<float>& dst, int dst_h, int dst_w);
 
 
 class GammaLUT {
@@ -63,6 +66,20 @@ public:
 };
 
 static GammaLUT g_gamma_lut;
+
+#if defined(ENABLE_TENSORRT)
+    #include <NvInfer.h>
+    #include <cuda_runtime_api.h>
+
+    class TrtLogger : public nvinfer1::ILogger {
+    public:
+        void log(Severity severity, const char* msg) noexcept override {
+            if (severity <= Severity::kWARNING) {
+                std::cerr << "[TRT] " << msg << std::endl;
+            }
+        }
+    };
+#endif
 
 // ========================================
 // 功能：從 RAW 檔案加載影像並提取元數據
@@ -694,6 +711,15 @@ ISP::ErrCode ISP::setAiDenoiseModel(const char* modelPath)
 {
     try {
 
+        if (!modelPath || modelPath[0] == '\0') {
+            return ErrCode::InvalidInput;
+        }
+
+        const std::string path_str(modelPath);
+        if (ort_session && ai_model_path == path_str) {
+            return ErrCode::Ok;
+        }
+
         // 1. 只有在尚未建立 Env 時才初始化 (Lazy Init)
         if (!ort_env) {
             ort_env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "AIDemosaic");
@@ -752,7 +778,7 @@ ISP::ErrCode ISP::setAiDenoiseModel(const char* modelPath)
         ort_input_name = input_name_ptr.get();
         ort_output_name = output_name_ptr.get();
 
-        ai_model_path = modelPath;
+        ai_model_path = path_str;
         return ErrCode::Ok;
     }
     catch (const std::exception& e) {
@@ -924,47 +950,55 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
         }
 
         // 取得輸出 float 陣列指標
-        float* floatResults = outputTensors[0].GetTensorMutableData<float>();
+        // float* floatResults = outputTensors[0].GetTensorMutableData<float>();
 
         // 將 NCHW 轉回 OpenCV 通道列表
-        std::vector<cv::Mat> outChannels;
-        outChannels.reserve(outC);
-        for (int i = 0; i < outC; ++i) {
-            // 指向 Channel i 的起點並 clone 以擁有獨占記憶體
-            cv::Mat ch(outH, outW, CV_32F, floatResults + i * (outH * outW));
-            outChannels.push_back(ch.clone());
+        // std::vector<cv::Mat> outChannels;
+        // outChannels.reserve(outC);
+        // for (int i = 0; i < outC; ++i) {
+        //     // 指向 Channel i 的起點並 clone 以擁有獨占記憶體
+        //     cv::Mat ch(outH, outW, CV_32F, floatResults + i * (outH * outW));
+        //     outChannels.push_back(ch.clone());
+        // }
+
+
+        // // 1. 確保分離或取得 4 個通道的 Mat (假設順序為 R, G1, G2, B)
+        // cv::Mat chR = outChannels[0];
+        // cv::Mat chG1 = outChannels[1];
+        // cv::Mat chG2 = outChannels[2];
+        // cv::Mat chB = outChannels[3];
+
+        // int h2 = chR.rows;
+        // int w2 = chR.cols;
+
+        // // 2. 建立目標完整 Bayer 影像 (高度與寬度加倍)
+        // //cv::Mat raw(h2 * 2, w2 * 2, CV_32F);
+
+        // // 3. 將 4 個通道填回對應的 Bayer 網格位置
+        // for (int y = 0; y < h2; ++y) {
+        //     float* row0 = raw.ptr<float>(y * 2);
+        //     float* row1 = raw.ptr<float>(y * 2 + 1);
+
+        //     const float* pR = chR.ptr<float>(y);
+        //     const float* pG1 = chG1.ptr<float>(y);
+        //     const float* pG2 = chG2.ptr<float>(y);
+        //     const float* pB = chB.ptr<float>(y);
+
+        //     for (int x = 0; x < w2; ++x) {
+        //         row0[x * 2] = pR[x];   // (0,0) R
+        //         row0[x * 2 + 1] = pG1[x];  // (0,1) G1
+        //         row1[x * 2] = pG2[x];  // (1,0) G2
+        //         row1[x * 2 + 1] = pB[x];   // (1,1) B
+        //     }
+        // }
+        if (outN != 1 || outC != 4) {
+            std::cerr << "Unexpected model output shape: N=" << outN << ", C=" << outC << std::endl;
+            return ErrCode::DenoiseFailed;
         }
 
+        float* floatResults = outputTensors[0].GetTensorMutableData<float>();
 
-        // 1. 確保分離或取得 4 個通道的 Mat (假設順序為 R, G1, G2, B)
-        cv::Mat chR = outChannels[0];
-        cv::Mat chG1 = outChannels[1];
-        cv::Mat chG2 = outChannels[2];
-        cv::Mat chB = outChannels[3];
-
-        int h2 = chR.rows;
-        int w2 = chR.cols;
-
-        // 2. 建立目標完整 Bayer 影像 (高度與寬度加倍)
-        //cv::Mat raw(h2 * 2, w2 * 2, CV_32F);
-
-        // 3. 將 4 個通道填回對應的 Bayer 網格位置
-        for (int y = 0; y < h2; ++y) {
-            float* row0 = raw.ptr<float>(y * 2);
-            float* row1 = raw.ptr<float>(y * 2 + 1);
-
-            const float* pR = chR.ptr<float>(y);
-            const float* pG1 = chG1.ptr<float>(y);
-            const float* pG2 = chG2.ptr<float>(y);
-            const float* pB = chB.ptr<float>(y);
-
-            for (int x = 0; x < w2; ++x) {
-                row0[x * 2] = pR[x];   // (0,0) R
-                row0[x * 2 + 1] = pG1[x];  // (0,1) G1
-                row1[x * 2] = pG2[x];  // (1,0) G2
-                row1[x * 2 + 1] = pB[x];   // (1,1) B
-            }
-        }
+        unpackNchwToBayer(floatResults, outH, outW, raw);
         gammaCorrection(raw, 1.0f / 2.2f);
 
         return ErrCode::Ok;
@@ -1002,8 +1036,46 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
 
 #if defined(ENABLE_TENSORRT)
 
+    struct ISP::TrtDenoiseImpl {
+        TrtLogger logger;
+        std::unique_ptr<nvinfer1::IRuntime> runtime;
+        std::unique_ptr<nvinfer1::ICudaEngine> engine;
+        std::unique_ptr<nvinfer1::IExecutionContext> context;
+        cudaStream_t stream = nullptr;
+
+        std::string input_name;
+        std::string output_name;
+
+        void* d_input = nullptr;
+        size_t cap_input_bytes = 0;
+        void* d_output = nullptr;
+        size_t cap_output_bytes = 0;
+
+        ~TrtDenoiseImpl() {
+            if (d_input) cudaFree(d_input);
+            if (d_output) cudaFree(d_output);
+            if (stream) cudaStreamDestroy(stream);
+        }
+    };
+
+    ISP::~ISP() {
+    #if defined(ENABLE_TENSORRT)
+        delete trt_impl_;
+        trt_impl_ = nullptr;
+    #endif
+    }
+    
     ISP::ErrCode ISP::setAiDenoiseEngine(const char* enginePath) {
         try {
+            if (!enginePath || enginePath[0] == '\0') {
+                return ErrCode::InvalidInput;
+            }
+
+            const std::string path_str(enginePath);
+            if (trt_impl_ && trt_impl_->context && trt_engine_path == path_str) {
+                return ErrCode::Ok;
+            }
+
             std::ifstream file(enginePath, std::ios::binary | std::ios::ate);
             if (!file.is_open()) {
                 std::cerr << "[AI Denoise TRT] 無法開啟 engine: " << enginePath << std::endl;
@@ -1048,9 +1120,9 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
                 return ErrCode::DemosaicFailed;
             }
 
-            trt_impl_ = std::move(impl);
-            ai_backend_ = AiBackend::TensorRT;
-            ai_model_path = enginePath;
+            delete trt_impl_;
+            trt_impl_ = impl.release();
+            trt_engine_path = path_str;
             return ErrCode::Ok;
         }
         catch (const std::exception& e) {
@@ -1128,6 +1200,8 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
         if (ec != ErrCode::Ok) return ec;
         return aiDenoiseTrt(raw);
 }
+#else
+    ISP::~ISP() = default;
 #endif
 
 // ========================================
@@ -1739,7 +1813,7 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
             }
         }
         break;
-        case ISP::Denoise_Method::AI:
+        case ISP::Denoise_Method::AI_ONNX:
         {
             // 使用標準 C++ 字串拼接，並檢查檔案是否存在
             std::ifstream mf(modelPath.c_str());
@@ -1756,7 +1830,11 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
             }
         }
         break;
-
+        #if defined(ENABLE_TENSORRT)
+        case ISP::Denoise_Method::AI_TensorRT:
+            ec = ISP::aiDenoiseWithEngine(raw32, modelPath.c_str()); // 若已先呼叫 setAiDenoiseEngine；若傳入的是 .engine 路徑則改用 aiDenoiseWithEngine
+            break;
+        #endif
         }
     }
 
@@ -1816,7 +1894,7 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
     return ISP::ErrCode::Ok;
 }
 
-bool packBayerToNchw(const cv::Mat& raw, std::vector<float>& out_nchw, int& out_h2, int& out_w2) {
+static bool packBayerToNchw(const cv::Mat& raw, std::vector<float>& out_nchw, int& out_h2, int& out_w2) {
     cv::Mat inputMat;
     if (raw.type() == CV_32F) {
         inputMat = raw;
@@ -1860,7 +1938,7 @@ bool packBayerToNchw(const cv::Mat& raw, std::vector<float>& out_nchw, int& out_
     return true;
 }
 
-void unpackNchwToBayer(const float* src_nchw, int h2, int w2, cv::Mat& raw) {
+static void unpackNchwToBayer(const float* src_nchw, int h2, int w2, cv::Mat& raw) {
     const size_t plane = static_cast<size_t>(h2) * w2;
     const float* pR = src_nchw;
     const float* pG1 = pR + plane;
@@ -1876,6 +1954,63 @@ void unpackNchwToBayer(const float* src_nchw, int h2, int w2, cv::Mat& raw) {
             row0[x * 2 + 1] = pG1[idx];
             row1[x * 2] = pG2[idx];
             row1[x * 2 + 1] = pB[idx];
+        }
+    }
+}
+
+static void padNchwReflect2D(
+    const std::vector<float>& src, int c, int h, int w,
+    std::vector<float>& dst, int pad_h, int pad_w)
+{
+    if (h == pad_h && w == pad_w) {
+        dst = src;
+        return;
+    }
+    dst.resize(static_cast<size_t>(c) * pad_h * pad_w);
+    const size_t src_plane = static_cast<size_t>(h) * w;
+    const size_t dst_plane = static_cast<size_t>(pad_h) * pad_w;
+
+    auto reflect_idx = [](int idx, int len) -> int {
+        if (len <= 1) return 0;
+        while (idx < 0 || idx >= len) {
+            if (idx < 0) idx = -idx;
+            if (idx >= len) idx = 2 * len - 2 - idx;
+        }
+        return idx;
+    };
+
+    for (int ch = 0; ch < c; ++ch) {
+        const float* s_plane = src.data() + ch * src_plane;
+        float* d_plane = dst.data() + ch * dst_plane;
+        for (int y = 0; y < pad_h; ++y) {
+            const int sy = (y < h) ? y : reflect_idx(y, h);
+            const float* s_row = s_plane + static_cast<size_t>(sy) * w;
+            float* d_row = d_plane + static_cast<size_t>(y) * pad_w;
+            for (int x = 0; x < pad_w; ++x) {
+                const int sx = (x < w) ? x : reflect_idx(x, w);
+                d_row[x] = s_row[sx];
+            }
+        }
+    }
+}
+
+static void cropNchw2D(
+    const float* src, int c, int src_h, int src_w,
+    std::vector<float>& dst, int dst_h, int dst_w)
+{
+    dst.resize(static_cast<size_t>(c) * dst_h * dst_w);
+    const size_t src_plane = static_cast<size_t>(src_h) * src_w;
+    const size_t dst_plane = static_cast<size_t>(dst_h) * dst_w;
+
+    for (int ch = 0; ch < c; ++ch) {
+        const float* s_plane = src + ch * src_plane;
+        float* d_plane = dst.data() + ch * dst_plane;
+        for (int y = 0; y < dst_h; ++y) {
+            std::memcpy(
+                d_plane + static_cast<size_t>(y) * dst_w,
+                s_plane + static_cast<size_t>(y) * src_w,
+                static_cast<size_t>(dst_w) * sizeof(float)
+            );
         }
     }
 }

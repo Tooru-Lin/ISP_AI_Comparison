@@ -1,5 +1,5 @@
 // ========================================
-// ISP C »y¨¥¥]¸Ë¼h¹ê²{ (extern "C" DLL)
+// ISP C ï¿½yï¿½ï¿½ï¿½]ï¿½Ë¼hï¿½ï¿½{ (extern "C" DLL)
 // ========================================
 
 #define ISP_DLL_EXPORT
@@ -10,12 +10,12 @@
 #include <cstring>
 
 // ========================================
-// ¥þ§½ ISP ¹ê¨Ò (Â²³æªº³æ¨Ò¼Ò¦¡)
+// ï¿½ï¿½ï¿½ï¿½ ISP ï¿½ï¿½ï¿½ (Â²ï¿½æªºï¿½ï¿½Ò¼Ò¦ï¿½)
 // ========================================
 static ISP* g_isp_instance = nullptr;
 
 // ========================================
-// »²§U¨ç¼Æ¡Gcv::Mat Âà´«¬° ISP_Mat
+// ï¿½ï¿½ï¿½Uï¿½ï¿½Æ¡Gcv::Mat ï¿½à´«ï¿½ï¿½ ISP_Mat
 // ========================================
 static void free_isp_mat_data(ISP_Mat* mat) {
     if (mat != nullptr && mat->data != nullptr) {
@@ -54,10 +54,10 @@ static bool fill_isp_mat_from_cvmat(const cv::Mat& mat, ISP_Mat* out) {
     if (!out) return false;
 
     out->data = nullptr;
-    set_isp_mat_metadata(out, cv::Mat()); // ¥ýÂk¹s metadata
+    set_isp_mat_metadata(out, cv::Mat()); // ï¿½ï¿½ï¿½kï¿½s metadata
 
     if (mat.empty()) {
-        return true; // ªÅ¯x°}¦w¥þ¦^¶Ç¡Adata ¬° nullptr
+        return true; // ï¿½Å¯xï¿½}ï¿½wï¿½ï¿½ï¿½^ï¿½Ç¡Adata ï¿½ï¿½ nullptr
     }
 
     cv::Mat src = mat.isContinuous() ? mat : mat.clone();
@@ -75,14 +75,14 @@ static bool fill_isp_mat_from_cvmat(const cv::Mat& mat, ISP_Mat* out) {
 
 
 // ========================================
-// »²§U¨ç¼Æ¡GISP_Mat Âà´«¬° cv::Mat
+// ï¿½ï¿½ï¿½Uï¿½ï¿½Æ¡GISP_Mat ï¿½à´«ï¿½ï¿½ cv::Mat
 // ========================================
 static cv::Mat isp_mat_to_cvmat(ISP_Mat* isp_mat) {
     if (isp_mat == nullptr || isp_mat->data == nullptr) {
         return cv::Mat();
     }
 
-    // «Ø¥ß Mat¡]¦@¨É¸ê®Æ¡A¤£½Æ»s¡^
+    // ï¿½Ø¥ï¿½ Matï¿½]ï¿½@ï¿½É¸ï¿½Æ¡Aï¿½ï¿½ï¿½Æ»sï¿½^
     cv::Mat result(isp_mat->rows, isp_mat->cols, isp_mat->type, isp_mat->data, isp_mat->step);
     return result;
 }
@@ -107,13 +107,16 @@ ISP::AWB_Method to_cpp_awb_method(ISP_AWB_Method method) {
 ISP::Denoise_Method to_cpp_denoise_method(ISP_Denoise_Method method) {
     switch (method) {
     case ISP_Denoise_Default: return ISP::Denoise_Method::Default;
-    case ISP_Denoise_AI:      return ISP::Denoise_Method::AI;
+    case ISP_Denoise_AI:      return ISP::Denoise_Method::AI_ONNX;
+#if defined(ENABLE_TENSORRT)
+    case ISP_Denoise_AI_TensorRT: return ISP::Denoise_Method::AI_TensorRT;
+#endif
     default:
         throw std::invalid_argument("Invalid ISP_Denoise_Method");
     }
 }
 // ========================================
-// ¥Í©R¶g´ÁºÞ²z¨ç¼Æ¹ê²{
+// ï¿½Í©Rï¿½gï¿½ï¿½ï¿½Þ²zï¿½ï¿½Æ¹ï¿½{
 // ========================================
 
 ISP_Context* ISP_Create(void) {
@@ -145,7 +148,7 @@ void ISP_Destroy(ISP_Context* ctx) {
 
 
 // ========================================
-// °Ñ¼Æ¾Þ§@¨ç¼Æ¹ê²{
+// ï¿½Ñ¼Æ¾Þ§@ï¿½ï¿½Æ¹ï¿½{
 // ========================================
 
 ISP_ErrCode ISP_SetParamBool(ISP_Context* ctx, const char* key, bool value) {
@@ -210,7 +213,7 @@ ISP_ErrCode ISP_SetParamDenoise(ISP_Context* ctx, ISP_Denoise_Method method) {
 }
 
 // ========================================
-// ¼v¹³³B²z¨ç¼Æ¹ê²{
+// ï¿½vï¿½ï¿½ï¿½Bï¿½zï¿½ï¿½Æ¹ï¿½{
 // ========================================
 
 ISP_ErrCode ISP_LoadRawWithLibRaw(
@@ -245,18 +248,18 @@ ISP_ErrCode ISP_LoadRawWithLibRaw(
             return static_cast<ISP_ErrCode>(ec);
         }
 
-        // ½Æ»s¿é¥X°Ñ¼Æ
+        // ï¿½Æ»sï¿½ï¿½Xï¿½Ñ¼ï¿½
         *width = w;
         *height = h;
         *black = b;
         *white = wh;
 
-        // ½Æ»s°}¦C
+        // ï¿½Æ»sï¿½}ï¿½C
         for (int i = 0; i < 4; i++) {
             cam_mul[i] = cam_mul_vec[i];
         }
 
-        // Âà´« Mat
+        // ï¿½à´« Mat
         fill_isp_mat_from_cvmat(cam_rgb_mat, cam_rgb);
         fill_isp_mat_from_cvmat(raw32_mat, raw32);
 
@@ -283,7 +286,7 @@ ISP_ErrCode ISP_BlackAndWhiteLevelCorrection(
 
         ISP::ErrCode ec = isp->blackAndWhiteLevelCorrection(raw_mat, black_level, white_level);
 
-        // ½Æ»s­×§ï¦^ ISP_Mat
+        // ï¿½Æ»sï¿½×§ï¿½^ ISP_Mat
         memcpy(raw->data, raw_mat.data, raw->step * raw->rows);
 
         return static_cast<ISP_ErrCode>(ec);
@@ -390,7 +393,7 @@ ISP_ErrCode ISP_ColorCorrection(
 
         
         if (ec == ISP::ErrCode::Ok) {
-            // ­Y colorCorrection ¬O­ì¦a­×§ï img_mat¡A¥u¦P¨B metadata¡A¤£ÂÐ¼g img->data
+            // ï¿½Y colorCorrection ï¿½Oï¿½ï¿½aï¿½×§ï¿½ img_matï¿½Aï¿½uï¿½Pï¿½B metadataï¿½Aï¿½ï¿½ï¿½Ð¼g img->data
             set_isp_mat_metadata(img, img_mat);
         }
 
@@ -417,7 +420,7 @@ ISP_ErrCode ISP_ApplyPreMul(
         std::vector<float> pre_mul_vec(pre_mul, pre_mul + 3);
         ISP::ErrCode ec = isp->applyPreMul(img_mat, pre_mul_vec);
 
-        // ½Æ»s­×§ï¦^ ISP_Mat
+        // ï¿½Æ»sï¿½×§ï¿½^ ISP_Mat
         memcpy(img->data, img_mat.data, img->step * img->rows);
 
         return static_cast<ISP_ErrCode>(ec);
@@ -494,7 +497,7 @@ ISP_ErrCode ISP_ApplyAWBGain(
 
         ISP::ErrCode ec = isp->applyAWBGain(raw_mat, height, width, gainR, gainG, gainB);
 
-        // ½Æ»s­×§ï¦^ ISP_Mat
+        // ï¿½Æ»sï¿½×§ï¿½^ ISP_Mat
         memcpy(raw->data, raw_mat.data, raw->step * raw->rows);
 
         return static_cast<ISP_ErrCode>(ec);
@@ -519,7 +522,7 @@ ISP_ErrCode ISP_NormalizeExposureByP50_RGGB(
 
         ISP::ErrCode ec = isp->normalizeExposureByP50_RGGB(raw_mat, Target_P50);
 
-        // ½Æ»s­×§ï¦^ ISP_Mat
+        // ï¿½Æ»sï¿½×§ï¿½^ ISP_Mat
         memcpy(raw->data, raw_mat.data, raw->step * raw->rows);
 
         return static_cast<ISP_ErrCode>(ec);
@@ -546,7 +549,7 @@ ISP_ErrCode ISP_GammaCorrection(
 
         ISP::ErrCode ec = isp->gammaCorrection(img_mat, gamma);
 
-        // ½Æ»s­×§ï¦^ ISP_Mat
+        // ï¿½Æ»sï¿½×§ï¿½^ ISP_Mat
         memcpy(img->data, img_mat.data, img->step * img->rows);
 
         return static_cast<ISP_ErrCode>(ec);
@@ -571,7 +574,7 @@ ISP_ErrCode ISP_Sharpening(
 
         ISP::ErrCode ec = isp->sharpening(img_mat, sharpening_level);
 
-        // ½Æ»s­×§ï¦^ ISP_Mat
+        // ï¿½Æ»sï¿½×§ï¿½^ ISP_Mat
         memcpy(img->data, img_mat.data, img->step * img->rows);
 
         return static_cast<ISP_ErrCode>(ec);
@@ -607,7 +610,7 @@ ISP_ErrCode ISP_ShowPreview(
 }
 
 // ========================================
-// Mat ºÞ²z¨ç¼Æ¹ê²{
+// Mat ï¿½Þ²zï¿½ï¿½Æ¹ï¿½{
 // ========================================
 
 ISP_Mat* ISP_Mat_Create(int rows, int cols, int type) {
@@ -621,7 +624,7 @@ ISP_Mat* ISP_Mat_Create(int rows, int cols, int type) {
         result->type = type;
         result->step = mat.step;
 
-        // ½Æ»s¸ê®Æ
+        // ï¿½Æ»sï¿½ï¿½ï¿½
         size_t data_size = mat.step * rows;
         result->data = new unsigned char[data_size];
         memcpy(result->data, mat.data, data_size);
@@ -661,7 +664,7 @@ ISP_Mat* ISP_Mat_Clone(ISP_Mat* mat) {
         result->type = mat->type;
         result->step = mat->step;
 
-        // ½Æ»s¸ê®Æ
+        // ï¿½Æ»sï¿½ï¿½ï¿½
         size_t data_size = mat->step * mat->rows;
         result->data = new unsigned char[data_size];
         memcpy(result->data, mat->data, data_size);
@@ -675,12 +678,12 @@ ISP_Mat* ISP_Mat_Clone(ISP_Mat* mat) {
 }
 
 // ========================================
-// ¯x°}­¼ªk»²§U¨ç¼Æ
-// ­pºâ¡Gresult = mat1 (3x3) * mat2 (3x3) = result (3x3)
+// ï¿½xï¿½}ï¿½ï¿½ï¿½kï¿½ï¿½ï¿½Uï¿½ï¿½ï¿½
+// ï¿½pï¿½ï¿½Gresult = mat1 (3x3) * mat2 (3x3) = result (3x3)
 // ========================================
 static ISP_Mat MatrixMultiply(const ISP_Mat& mat1, const ISP_Mat& mat2)
 {
-    // ¨¾§bÀË¬d
+    // ï¿½ï¿½ï¿½bï¿½Ë¬d
     if (mat1.data == nullptr || mat2.data == nullptr ||
         mat1.rows != 3 || mat1.cols != 3 ||
         mat2.rows != 3 || mat2.cols != 3)
@@ -689,18 +692,18 @@ static ISP_Mat MatrixMultiply(const ISP_Mat& mat1, const ISP_Mat& mat2)
         return empty;
     }
 
-    // Âà´«¬° cv::Mat ¶i¦æ­pºâ
+    // ï¿½à´«ï¿½ï¿½ cv::Mat ï¿½iï¿½ï¿½pï¿½ï¿½
     cv::Mat m1 = isp_mat_to_cvmat((ISP_Mat*)&mat1);
     cv::Mat m2 = isp_mat_to_cvmat((ISP_Mat*)&mat2);
 
-    // ½T«O¬° CV_32F Ãþ«¬
+    // ï¿½Tï¿½Oï¿½ï¿½ CV_32F ï¿½ï¿½ï¿½ï¿½
     if (m1.type() != CV_32F) m1.convertTo(m1, CV_32F);
     if (m2.type() != CV_32F) m2.convertTo(m2, CV_32F);
 
-    // °õ¦æ¯x°}­¼ªk¡Gresult = m1 * m2
+    // ï¿½ï¿½ï¿½ï¿½xï¿½}ï¿½ï¿½ï¿½kï¿½Gresult = m1 * m2
     cv::Mat result = m1 * m2;
 
-    // Âà´«¦^ ISP_Mat
+    // ï¿½à´«ï¿½^ ISP_Mat
 
 
     ISP_Mat isp_result;
@@ -710,7 +713,7 @@ static ISP_Mat MatrixMultiply(const ISP_Mat& mat1, const ISP_Mat& mat2)
     isp_result.type = result.type();
     isp_result.step = result.step;
 
-    // ½Æ»s¸ê®Æ
+    // ï¿½Æ»sï¿½ï¿½ï¿½
     size_t data_size = result.step * result.rows;
     isp_result.data = new unsigned char[data_size];
     memcpy(isp_result.data, result.data, data_size);
@@ -719,18 +722,18 @@ static ISP_Mat MatrixMultiply(const ISP_Mat& mat1, const ISP_Mat& mat2)
 }
 
 // ========================================
-// ²K¥[¦Ü DLL ¾É¥Xªº¨ç¼Æ¡G­pºâ CCM ¯x°}
-// ¥\¯à¡G­pºâ¦â±m®Õ¥¿¯x°} (Color Correction Matrix)
-// ¤½¦¡¡Gccm = xyz_srgb * cam_xyz
-// ¿é¤J°Ñ¼Æ¡G
-//   - xyz_srgb: XYZ¡÷sRGB ¯x°} (3x3)
-//   - cam_xyz: ¬Û¾÷ RGB¡÷XYZ ¯x°} (3x3)
-// ¿é¥X°Ñ¼Æ¡G
-//   - out_ccm: ­pºâµ²ªGªº CCM ¯x°} (3x3)
-// ¦^¶Ç¡G
-//   - ISP_OK ¦¨¥\
-//   - ISP_InvalidInput ¿é¤JµL®Ä
-//   - ISP_Exception ¨Ò¥~µo¥Í
+// ï¿½Kï¿½[ï¿½ï¿½ DLL ï¿½É¥Xï¿½ï¿½ï¿½ï¿½Æ¡Gï¿½pï¿½ï¿½ CCM ï¿½xï¿½}
+// ï¿½\ï¿½ï¿½Gï¿½pï¿½ï¿½ï¿½mï¿½Õ¥ï¿½ï¿½xï¿½} (Color Correction Matrix)
+// ï¿½ï¿½ï¿½ï¿½ï¿½Gccm = xyz_srgb * cam_xyz
+// ï¿½ï¿½Jï¿½Ñ¼Æ¡G
+//   - xyz_srgb: XYZï¿½ï¿½sRGB ï¿½xï¿½} (3x3)
+//   - cam_xyz: ï¿½Û¾ï¿½ RGBï¿½ï¿½XYZ ï¿½xï¿½} (3x3)
+// ï¿½ï¿½Xï¿½Ñ¼Æ¡G
+//   - out_ccm: ï¿½pï¿½âµ²ï¿½Gï¿½ï¿½ CCM ï¿½xï¿½} (3x3)
+// ï¿½^ï¿½Ç¡G
+//   - ISP_OK ï¿½ï¿½ï¿½\
+//   - ISP_InvalidInput ï¿½ï¿½Jï¿½Lï¿½ï¿½
+//   - ISP_Exception ï¿½Ò¥~ï¿½oï¿½ï¿½
 // ========================================
 ISP_ErrCode ISP_CalculateCCM(
     ISP_Mat* xyz_srgb,
@@ -739,13 +742,13 @@ ISP_ErrCode ISP_CalculateCCM(
 {
     try
     {
-        // ¨¾§bÀË¬d
+        // ï¿½ï¿½ï¿½bï¿½Ë¬d
         if (xyz_srgb == nullptr || cam_xyz == nullptr || out_ccm == nullptr)
         {
             return ISP_InvalidInput;
         }
 
-        // ÀË¬d¯x°}¦³®Ä©Ê
+        // ï¿½Ë¬dï¿½xï¿½}ï¿½ï¿½ï¿½Ä©ï¿½
         if (xyz_srgb->data == nullptr || cam_xyz->data == nullptr)
         {
             return ISP_InvalidInput;
@@ -758,7 +761,7 @@ ISP_ErrCode ISP_CalculateCCM(
             return ISP_InvalidInput;
         }
 
-        // °õ¦æ¯x°}­¼ªk
+        // ï¿½ï¿½ï¿½ï¿½xï¿½}ï¿½ï¿½ï¿½k
         ISP_Mat result = MatrixMultiply(*xyz_srgb, *cam_xyz);
 
         if (result.data == nullptr)
@@ -767,7 +770,7 @@ ISP_ErrCode ISP_CalculateCCM(
             return ISP_Exception;
         }
 
-        // ½Æ»sµ²ªG¨ì¿é¥X°Ñ¼Æ
+        // ï¿½Æ»sï¿½ï¿½ï¿½Gï¿½ï¿½ï¿½Xï¿½Ñ¼ï¿½
         *out_ccm = result;
 
         return ISP_OK;
@@ -811,11 +814,11 @@ ISP_ErrCode ISP_AiDenoiseWithModel(
         if (ec != ISP::ErrCode::Ok) return static_cast<ISP_ErrCode>(ec);
 
         if (raw_mat.data == old_data) {
-            // ­ì¦a­×§ï¡G«O¯d­ì«ü¼Ð¡A¶È§ó·sÄæ¦ì¸ê°T
+            // ï¿½ï¿½aï¿½×§ï¿½Gï¿½Oï¿½dï¿½ï¿½ï¿½ï¿½Ð¡Aï¿½È§ï¿½sï¿½ï¿½ï¿½ï¿½T
             set_isp_mat_metadata(raw, raw_mat);
         }
         else {
-            // ¤º³¡­«·s°t¸m¤F·s½w½Ä°Ï¡G¥ýÄÀ©ñÂÂªº¦A¶ñ¤J·sªº¡]»Ý·f°t C++ ºÝÄÀ©ñ¨ç¦¡¦^¦¬¡^
+            // ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½sï¿½tï¿½mï¿½Fï¿½sï¿½wï¿½Ä°Ï¡Gï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Âªï¿½ï¿½Aï¿½ï¿½Jï¿½sï¿½ï¿½ï¿½]ï¿½Ý·fï¿½t C++ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ç¦¡ï¿½^ï¿½ï¿½ï¿½^
             if (raw->data != nullptr) {
                 delete[] raw->data;
                 raw->data = nullptr;
@@ -932,7 +935,7 @@ ISP_ErrCode ISP_Measure(
         }
         if (ec == ISP::ErrCode::Ok) {
             if (!out_mat.empty()) {
-                // ¨Ì out_mat ¹ê»Ú²`«×¨M©w¬O§_­¼¤W 255.0
+                // ï¿½ï¿½ out_mat ï¿½ï¿½Ú²`ï¿½×¨Mï¿½wï¿½Oï¿½_ï¿½ï¿½ï¿½W 255.0
                 if (out_mat.depth() == CV_32F || out_mat.depth() == CV_64F) {
                     out_mat.convertTo(out_u8, CV_8UC3, 255.0);
                 }

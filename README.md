@@ -12,16 +12,17 @@ ISP_AI_Comparison
 ## 🗂 版本更新紀錄
 | 版號 | 更新內容 | 日期 |
 |:--------|:------------|------:|
+| v0.0.31.1222 | 1. Successfully Run TensorRT<br> | 2026/12/22 |
 | v0.0.30.1222 | 1. Add applying TensorRT functions<br> | 2026/12/22 |
 | v0.0.29.1221 | 1. Add TensorRT build_raw_engine<br> | 2026/12/21 |
 | v0.0.28.1221 | 1. Fix Red channel shift<br> | 2026/12/21 |
 | v0.0.27.1216 | 1. Fix Red channel shift<br> | 2026/12/16 |
 | v0.0.26.1216 | 1. Seperate Cam and CamController<br> | 2026/12/16 |
 | v0.0.25.1215 | 1. Make Normalization an option function<br> | 2026/12/15 |
-| v0.0.24.1214 | 1. Sucessful Streaming<br> | 2026/12/14 |
+| v0.0.24.1214 | 1. Streaming Success<br> | 2026/12/14 |
 | v0.0.23.1214 | 1. Fix Zaro Output in Cam Dummy<br> | 2026/12/14 |
 | v0.0.22.1214 | 1. Fix external C Mat processing<br> | 2026/12/14 |
-| v0.0.21.1213 | 1. Sucessfully Run Dummy ISP in Cam<br> | 2026/12/13 |
+| v0.0.21.1213 | 1. Successfully Run Dummy ISP in Cam<br> | 2026/12/13 |
 | v0.0.20.1213 | 1. Fix modelPath problem<br> | 2026/12/13 |
 | v0.0.19.1213 | 1. Add Cam Dummy ISP<br> | 2026/12/13 |
 | v0.0.18.1212 | 1. Fix missing return in measure function。<br> | 2026/12/12 |

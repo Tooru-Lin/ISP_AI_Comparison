@@ -63,3 +63,20 @@ if(BUILD_ISP_TEST)
     add_executable(isp_test isp_traditional/main.cpp)
     target_link_libraries(isp_test PRIVATE isp_core)
 endif()
+
+
+option(ENABLE_TENSORRT "Enable TensorRT AI denoise backend" OFF)
+if(ENABLE_TENSORRT)
+    find_package(CUDAToolkit REQUIRED)
+    find_library(NVINFER_LIB NAMES nvinfer)
+
+    if(NOT NVINFER_LIB)
+        message(FATAL_ERROR "ENABLE_TENSORRT=ON 但找不到 libnvinfer")
+    endif()
+
+    target_compile_definitions(isp_core PRIVATE ENABLE_TENSORRT)
+    target_link_libraries(isp_core PRIVATE
+        ${NVINFER_LIB}
+        CUDA::cudart
+    )
+endif()

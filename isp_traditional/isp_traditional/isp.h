@@ -5,6 +5,7 @@
 #include <vector>
 #include <stdexcept>
 #include <onnxruntime_cxx_api.h>
+#include <memory>
 
 class ISP
 {
@@ -28,15 +29,7 @@ public:
 
     // Enum 定義
     enum class AWB_Method { Default = 1, GrayWorld = 2, WhitePoint = 3 };
-    enum class Denoise_Method { Default = 1, AI = 2 };
-
-#if defined(ENABLE_TENSORRT)
-    enum class AiBackend {
-        None,
-        OnnxRuntime,
-        TensorRT
-    };
-#endif
+    enum class Denoise_Method { Default = 1, AI_ONNX = 2, AI_TensorRT = 3 };
 
     // Constructor
     ISP() {
@@ -53,8 +46,9 @@ public:
 
         // ----------------- Enum 參數 map -----------------
         enumAWB_params["AWB_Method"] = AWB_Method::Default;       // 預設 AWB 方法
-        enumDenoise_params["Denoise_Method"] = Denoise_Method::AI; // 預設 denoise 方法
+        enumDenoise_params["Denoise_Method"] = Denoise_Method::Default; // 預設 denoise 方法
     }
+    ~ISP();
 
     // ----------------- Bool 參數操作 -----------------
     ErrCode setParamBool(const std::string& key, bool value) {
@@ -86,8 +80,11 @@ public:
     }
     ErrCode setParamDenoise(Denoise_Method value) {
         switch (value) {
-        case Denoise_Method::Default:
-        case Denoise_Method::AI:
+            case Denoise_Method::Default:
+            case Denoise_Method::AI_ONNX:
+        #if defined(ENABLE_TENSORRT)
+            case Denoise_Method::AI_TensorRT:
+        #endif
             enumDenoise_params["Denoise_Method"] = value;
             return ErrCode::Ok;
         default:
@@ -175,6 +172,7 @@ private:
     // AI Demosaic
     // ============================
     std::string ai_model_path;     // 目前載入的模型路徑
+    std::string trt_engine_path;  // 目前載入的 TensorRT engine 路徑
 
     // ONNX Runtime 核心成員
     // 使用 unique_ptr 延遲初始化，避免全域/建構時未準備好 API 的崩潰問題
@@ -186,7 +184,6 @@ private:
 
 #if defined(ENABLE_TENSORRT)
     struct TrtDenoiseImpl;
-    std::unique_ptr<TrtDenoiseImpl> trt_impl_;
-    AiBackend ai_backend_ = AiBackend::None;
+    TrtDenoiseImpl* trt_impl_ = nullptr;
 #endif
 };

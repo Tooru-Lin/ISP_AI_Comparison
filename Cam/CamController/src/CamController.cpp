@@ -123,36 +123,60 @@ bool resetV4l2FullFrame(int fd, uint32_t req_w, uint32_t req_h, uint32_t pixfmt,
     return true;
 }
 
-cv::Mat rg10CropCenterToFloat32(
+void rg10CropCenterToFloat32(
     const uint8_t* src,
     int src_w,
     int src_h,
     int bytesperline,
     int roi_w,
-    int roi_h
+    int roi_h,
+    cv::Mat& dst
 ) {
     roi_w = std::min(roi_w, src_w);
     roi_h = std::min(roi_h, src_h);
     roi_w -= (roi_w % 2);
     roi_h -= (roi_h % 2);
 
-    int x0 = ((src_w - roi_w) / 2) & ~1;
-    int y0 = ((src_h - roi_h) / 2) & ~1;
+    const int x0 = ((src_w - roi_w) / 2) & ~1;
+    const int y0 = ((src_h - roi_h) / 2) & ~1;
 
-    cv::Mat dst(roi_h, roi_w, CV_32FC1);
+    if (dst.rows != roi_h || dst.cols != roi_w || dst.type() != CV_32FC1) {
+        dst.create(roi_h, roi_w, CV_32FC1);
+    }
+
+    // 10-bit RG10 只有 0..1023 共 1024 種值，直接建 LUT 省去每次 float 轉型與遮罩
+    static const std::array<float, 1024> kRaw10ToFloat = []() {
+        std::array<float, 1024> lut{};
+        for (int i = 0; i < 1024; ++i) {
+            lut[i] = static_cast<float>(i);
+        }
+        return lut;
+    }();
+
+    // 重用列快取：先將 uncached/WC 的 mmap 列整段 memcpy 到 cached RAM
+    static thread_local std::vector<uint16_t> row_cache;
+    if (static_cast<int>(row_cache.size()) < roi_w) {
+        row_cache.resize(static_cast<size_t>(roi_w));
+    }
+
+    const size_t row_bytes = static_cast<size_t>(roi_w) * sizeof(uint16_t);
+    const size_t stride = static_cast<size_t>(bytesperline);
 
     for (int y = 0; y < roi_h; ++y) {
-        const auto* row_ptr = reinterpret_cast<const uint16_t*>(
-            src + static_cast<size_t>(y0 + y) * bytesperline
-        );
+        const auto* src_row = reinterpret_cast<const uint8_t*>(src) +
+                              static_cast<size_t>(y0 + y) * stride +
+                              static_cast<size_t>(x0) * sizeof(uint16_t);
+
+        std::memcpy(row_cache.data(), src_row, row_bytes);
+
         float* dst_row = dst.ptr<float>(y);
+        const uint16_t* cached = row_cache.data();
 
         for (int x = 0; x < roi_w; ++x) {
-            uint16_t raw10 = static_cast<uint16_t>((row_ptr[x0 + x] >> 6) & 0x03FFu);
-            dst_row[x] = static_cast<float>(raw10);
+            const uint16_t raw10 = static_cast<uint16_t>((cached[x] >> 6) & 0x03FFu);
+            dst_row[x] = kRaw10ToFloat[raw10];
         }
     }
-    return dst;
 }
 
 } // namespace
@@ -294,13 +318,14 @@ bool v4l2_capture_grab_roi_f32(
     }
 
     const auto* src = static_cast<const uint8_t*>(cap->buffers[buf.index].start);
-    out_roi_32f = rg10CropCenterToFloat32(
+    rg10CropCenterToFloat32(
         src,
         cap->width,
         cap->height,
         cap->bytesperline,
         roi_w,
-        roi_h
+        roi_h,
+        out_roi_32f
     );
 
     if (xioctl(cap->fd, VIDIOC_QBUF, &buf) < 0) {

@@ -99,11 +99,12 @@ int main() {
     ISP_SetParamBool(ctx, "DoSharpen", true);
 
     ISP_SetParamAWB(ctx, static_cast<ISP_AWB_Method>(1));
-    ISP_SetParamDenoise(ctx, static_cast<ISP_Denoise_Method>(1));
+    ISP_SetParamDenoise(ctx, static_cast<ISP_Denoise_Method>(3));
 
     const int black = 63;
     const int white = 1023;
-    const char* modelPath = "../model_fp16.onnx"; // 建議改用明確路徑，避免依賴執行目錄
+    // const char* modelPath = "../model_fp16.onnx"; // 建議改用明確路徑，避免依賴執行目錄
+    const char* modelPath = "../BuildEngine/model_fp16.engine"; // 建議改用明確路徑，避免依賴執行目錄
 
     float cam_mul[3] = {1.0f, 1.0f, 1.0f};
     std::vector<float> ccm_buf = {
@@ -124,29 +125,33 @@ int main() {
     using Clock = std::chrono::steady_clock;
     auto prev_time = Clock::now();
     double smoothed_fps = 0.0;
+    bool has_prev_time = false;
     int frame_idx = 0;
-
+    cv::Mat raw_roi_32f;
 
     while (true) {
 
         auto now = Clock::now();
         double dt = std::chrono::duration<double>(now - prev_time).count();
         prev_time = now;
-        double inst_fps = (dt > 1e-6) ? (1.0 / dt) : 0.0;
-        smoothed_fps = (smoothed_fps == 0.0) ? inst_fps : (smoothed_fps * 0.9 + inst_fps * 0.1);
+        if (dt > 1e-6) {
+            double inst_fps = 1.0 / dt;
+            smoothed_fps = (smoothed_fps == 0.0)
+                ? inst_fps
+                : (smoothed_fps * 0.9 + inst_fps * 0.1);
+        }
 
-        
-        cv::Mat raw_roi_32f;
+        auto t0 = Clock::now();
         if (!v4l2_capture_grab_roi_f32(cap, 640, 480, raw_roi_32f)) {
             break;
         }
+        auto t1 = Clock::now();
 
-        MinP99Stats raw_pre_st = computeMinP99(raw_roi_32f);
-        std::cout << std::fixed << std::setprecision(2)
-                      << "[F" << frame_idx << "] FPS=" << smoothed_fps
-                      << " | RAW " << raw_roi_32f.cols << "x" << raw_roi_32f.rows
-                      << " [ min=" << raw_pre_st.min_val << ", p99=" << raw_pre_st.p99_val << "]\n";
-
+        // MinP99Stats raw_pre_st = computeMinP99(raw_roi_32f);
+        // std::cout << std::fixed << std::setprecision(2)
+        //               << "[F" << frame_idx << "] FPS=" << smoothed_fps
+        //               << " | RAW " << raw_roi_32f.cols << "x" << raw_roi_32f.rows
+        //               << " [ min=" << raw_pre_st.min_val << ", p99=" << raw_pre_st.p99_val << "]\n";
 
         ISP_Mat raw{};
         raw.data     = raw_roi_32f.data;
@@ -163,32 +168,38 @@ int main() {
             raw_roi_32f.cols, raw_roi_32f.rows, black, white, 0.3,
             cam_mul, &ccm, modelPath
         );
-
+        auto t2 = Clock::now();
         
         ++frame_idx;
 
+        double ms_grab = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        double ms_isp  = std::chrono::duration<double, std::milli>(t2 - t1).count();
+        double ms_ui   = 0.0;
+        int key = -1;
+
         if (err == 0 && out_bgr32.data != nullptr) {
             cv::Mat img(
-                out_bgr32.rows,
-                out_bgr32.cols,
-                out_bgr32.type,
-                out_bgr32.data,
-                static_cast<size_t>(out_bgr32.step)
+                out_bgr32.rows, out_bgr32.cols, out_bgr32.type,
+                out_bgr32.data, static_cast<size_t>(out_bgr32.step)
             );
-
-
-            
-
             cv::imshow("ISP Live ROI", img);
-            int key = cv::waitKey(1);
-            free_isp_mat_data(&out_bgr32);
-            
+            key = cv::waitKey(1);
+            auto t3 = Clock::now();
+            ms_ui = std::chrono::duration<double, std::milli>(t3 - t2).count();
+        }
+        free_isp_mat_data(&out_bgr32);
+    
+        if (frame_idx % 30 == 0) {
+            std::cout << std::fixed << std::setprecision(2)
+                      << "[F" << frame_idx << "] FPS=" << smoothed_fps
+                      << " (dt=" << dt * 1000.0 << "ms)"
+                      << " grab=" << ms_grab
+                      << " isp=" << ms_isp
+                      << " ui=" << ms_ui << "\n";
+        }
 
-            if (key == 'q' || key == 27) {
-                break;
-            }
-        } else {
-            free_isp_mat_data(&out_bgr32);
+        if (key == 'q' || key == 27) {
+            break;
         }
     }
 
