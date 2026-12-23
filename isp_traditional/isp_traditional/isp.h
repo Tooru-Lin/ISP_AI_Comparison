@@ -27,10 +27,13 @@ public:
         Unknown
     };
 
+    struct GpuIspContext;
+
     // Enum 定義
     enum class AWB_Method { Default = 1, GrayWorld = 2, WhitePoint = 3 };
     enum class Denoise_Method { Default = 1, AI_ONNX = 2, AI_TensorRT = 3 };
 
+    
     // Constructor
     ISP() {
         // ----------------- Bool 參數 map -----------------
@@ -48,6 +51,9 @@ public:
         enumAWB_params["AWB_Method"] = AWB_Method::Default;       // 預設 AWB 方法
         enumDenoise_params["Denoise_Method"] = Denoise_Method::Default; // 預設 denoise 方法
     }
+    ISP(const ISP&) = delete;
+    ISP& operator=(const ISP&) = delete;
+
     ~ISP();
 
     // ----------------- Bool 參數操作 -----------------
@@ -158,8 +164,15 @@ public:
         const float black, const float white, const float Norm_Target, std::vector<float> cam_mul,
         cv::Mat& ccm, const std::string ModelDir);
 
+    ErrCode measure_gpu_path(cv::Mat& raw32, cv::Mat& bgr32,
+        int height, int width, float black, float white,
+        float Norm_Target, const std::vector<float>& cam_mul,
+        cv::Mat& cam_rgb, const std::string& ModelDir,
+        GpuIspContext& ctx);
+
 private:
     int ImgCount = 1;
+    struct GpuIspContext* gpu_ctx_ = nullptr;
 
     // ----------------- Bool 參數 -----------------
     std::unordered_map<std::string, bool> bool_params;

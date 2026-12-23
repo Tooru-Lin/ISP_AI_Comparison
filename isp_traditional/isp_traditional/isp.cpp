@@ -269,52 +269,11 @@ ISP::ErrCode ISP::blackAndWhiteLevelCorrection(cv::Mat& raw, float black_level, 
             return ErrCode::InvalidInput;
         }
 
-
-        if (!raw.empty()) {
-            double r_min = 0.0, r_max = 0.0;
-            cv::minMaxLoc(raw, &r_min, &r_max);
-
-            cv::Mat raw_vis;
-            if (r_max > r_min) {
-                // 用 min-max 拉開對比看輪廓與 Bayer 紋理，避免太暗看不見
-                raw.convertTo(raw_vis, CV_8U, 255.0 / (r_max - r_min), -r_min * 255.0 / (r_max - r_min));
-            }
-            else {
-                raw_vis = cv::Mat::zeros(raw.size(), CV_8U);
-            }
-            cv::imwrite("debug_01_raw_minmax.png", raw_vis);
-
-            // 若是 10-bit 尺度 (0..1023)，也存一份固定除 1023 的版本看真實亮度
-            cv::Mat raw_10b_vis;
-            raw.convertTo(raw_10b_vis, CV_8U, 255.0 / 1023.0);
-            cv::imwrite("debug_01_raw_div1023.png", raw_10b_vis);
-        }
-
-
         // 1. 轉 float 以進行除法
         raw.convertTo(raw, CV_32F);
 
         // 2. 再除以 (white_level - black_level) 以 normalize 到 0~1
         raw = (raw - black_level) / (white_level - black_level);
-
-        if (!raw.empty()) {
-    double r_min = 0.0, r_max = 0.0;
-    cv::minMaxLoc(raw, &r_min, &r_max);
-
-    cv::Mat raw_vis;
-    if (r_max > r_min) {
-        // 用 min-max 拉開對比看輪廓與 Bayer 紋理，避免太暗看不見
-        raw.convertTo(raw_vis, CV_8U, 255.0 / (r_max - r_min), -r_min * 255.0 / (r_max - r_min));
-    } else {
-        raw_vis = cv::Mat::zeros(raw.size(), CV_8U);
-    }
-    cv::imwrite("debug_01_raw_minmax.png", raw_vis);
-
-    // 若是 10-bit 尺度 (0..1023)，也存一份固定除 1023 的版本看真實亮度
-    cv::Mat raw_10b_vis;
-    raw.convertTo(raw_10b_vis, CV_8U, 255.0 / 1023.0);
-    cv::imwrite("debug_01_raw_div1023.png", raw_10b_vis);
-}
 
         return ErrCode::Ok;
     }
@@ -1893,6 +1852,7 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
 
     return ISP::ErrCode::Ok;
 }
+
 
 static bool packBayerToNchw(const cv::Mat& raw, std::vector<float>& out_nchw, int& out_h2, int& out_w2) {
     cv::Mat inputMat;

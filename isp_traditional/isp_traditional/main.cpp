@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <iostream>
 #include <algorithm>
+#include "gpu_isp_context.h"
 
 void printMat(const cv::Mat& m, const std::string& name);
 void DiagnosticCheck();
@@ -191,25 +192,26 @@ int main() {
 
     // 2. 設定 AWB 與 Denoise 方法
     if (isp.setParamAWB(ISP::AWB_Method::Default) != ISP::ErrCode::Ok ||
-        isp.setParamDenoise(ISP::Denoise_Method::Default) != ISP::ErrCode::Ok) {
+        isp.setParamDenoise(ISP::Denoise_Method::AI_ONNX) != ISP::ErrCode::Ok) {
         std::cerr << "Failed to configure ISP method parameters." << std::endl;
         return -1;
     }
 
     cv::Mat bgr32;
+    ISP::GpuIspContext gpu_ctx;
     //ec = isp.measure(raw32, bgr32, height, width, black, white, 0.18, cam_mul, cam_rgb, modelPath);
-
-    ISP::ErrCode err = isp.measure(
+    ISP::ErrCode err = isp.measure_gpu_path(
         raw32,
         bgr32,
         height,
         width,
         black,
         white,
-        0.4,
+        0.6,
         cam_mul,
         cam_rgb,
-        modelPath
+        modelPath,
+        gpu_ctx
     );
 
     isp.showPreview(bgr32, "White Level Normalization", 0.5);
