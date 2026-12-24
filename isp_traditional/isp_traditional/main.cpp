@@ -1,4 +1,5 @@
 ﻿#include "isp.h"
+#include "isp_gpu_context.h"
 #include <iostream>
 #include <vector>
 #include <string>
@@ -7,10 +8,7 @@
 #include <windows.h>
 #include <iostream>
 #include <algorithm>
-#include "gpu_isp_context.h"
 
-void printMat(const cv::Mat& m, const std::string& name);
-void DiagnosticCheck();
 
 cv::Mat makeTestRGGB32F(int width, int height) {
     cv::Mat rggb(height, width, CV_32FC1);
@@ -140,7 +138,7 @@ int main() {
     std::string path = "C:/Users/eevo1/OneDrive/Desktop/ISP_AI_Comparison/data/raw/Sony/Sony/short/00001_00_0.1s.ARW";
 
     // 模型所在資料夾 (請根據實際路徑調整)
-    std::string modelPath = "./model_raw.onnx";
+    std::string modelPath = "C:/Users/eevo1/OneDrive/Desktop/ISP_AI_Comparison/model_raw.onnx";
 
 
     ISP isp; // stack 上創建，呼叫建構子
@@ -198,7 +196,7 @@ int main() {
     }
 
     cv::Mat bgr32;
-    ISP::GpuIspContext gpu_ctx;
+    IspStageTimingsMs out_timings;
     //ec = isp.measure(raw32, bgr32, height, width, black, white, 0.18, cam_mul, cam_rgb, modelPath);
     ISP::ErrCode err = isp.measure_gpu_path(
         raw32,
@@ -207,11 +205,11 @@ int main() {
         width,
         black,
         white,
-        0.6,
+        0.18,
         cam_mul,
         cam_rgb,
         modelPath,
-        gpu_ctx
+        &out_timings
     );
 
     isp.showPreview(bgr32, "White Level Normalization", 0.5);

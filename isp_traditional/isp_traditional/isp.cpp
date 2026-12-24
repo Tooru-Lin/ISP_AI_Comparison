@@ -1,4 +1,5 @@
 ﻿#include "isp.h"
+#include "isp_gpu_context.h"
 #include <opencv2/opencv.hpp>
 #include <opencv2/imgproc.hpp>
 #include <libraw/libraw.h>
@@ -13,11 +14,18 @@
 #include <cmath>
 #include <mutex>
 #include <fstream>
+#include "isp_gpu_onnx.h"
 
 #if defined(ENABLE_TENSORRT)
     #include <NvInfer.h>
     #include <cuda_runtime_api.h>
 #endif
+
+ISP::~ISP() {
+    if (gpu_ctx_) {
+        gpu_ctx_.reset();
+    }
+}
 
 // 在 includes 之後加入（靠近檔案頂端）
 static void CalLowHigh(const cv::Mat& img, double& lowVal, double& highVal);
@@ -26,7 +34,6 @@ static double getBiggestMean(const cv::Mat& channel, double ratio = 0.05);
 static bool packBayerToNchw(const cv::Mat& raw, std::vector<float>& out_nchw, int& out_h2, int& out_w2);
 static void unpackNchwToBayer(const float* src_nchw, int h2, int w2, cv::Mat& raw);
 static void cropNchw2D(const float* src, int c, int src_h, int src_w, std::vector<float>& dst, int dst_h, int dst_w);
-
 
 class GammaLUT {
 private:
@@ -66,6 +73,15 @@ public:
 };
 
 static GammaLUT g_gamma_lut;
+
+struct CpuStageTimer {
+    using clock = std::chrono::steady_clock;
+    clock::time_point start = clock::now();
+
+    double elapsed_ms() const {
+        return std::chrono::duration<double, std::milli>(clock::now() - start).count();
+    }
+};
 
 #if defined(ENABLE_TENSORRT)
     #include <NvInfer.h>
@@ -669,81 +685,91 @@ ISP::ErrCode ISP::demosaic(const cv::Mat& rawIn, cv::Mat& out_bgr32) {
 ISP::ErrCode ISP::setAiDenoiseModel(const char* modelPath)
 {
     try {
-
         if (!modelPath || modelPath[0] == '\0') {
             return ErrCode::InvalidInput;
         }
-
-        const std::string path_str(modelPath);
-        if (ort_session && ai_model_path == path_str) {
-            return ErrCode::Ok;
-        }
-
-        // 1. 只有在尚未建立 Env 時才初始化 (Lazy Init)
-        if (!ort_env) {
-            ort_env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "AIDemosaic");
-        }
-
-        // 2. 設定 SessionOptions
-        Ort::SessionOptions session_options;
-        session_options.SetIntraOpNumThreads(2);
-        session_options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-
-        // 3. 嘗試掛載 CUDA 加速 (若無 GPU 或失敗會自動 fallback 到 CPU)
-        bool is_cuda_enabled = false;
-        try {
-            OrtCUDAProviderOptions cuda_options;
-            cuda_options.device_id = 0;
-
-            session_options.AppendExecutionProvider_CUDA(cuda_options);
-            is_cuda_enabled = true;
-            std::cout << "⚡ 已嘗試掛載 CUDA Provider..." << std::endl;
-        }
-        catch (const Ort::Exception& e) {
-            std::cerr << "⚠️ CUDA 掛載失敗 (Ort::Exception): " << e.what() << std::endl;
-            std::cerr << "👉 將自動退回純 CPU 模式執行。" << std::endl;
-            is_cuda_enabled = false;
-        }
-
-        std::ifstream model_file(modelPath, std::ios::binary | std::ios::ate);
-        if (!model_file.is_open()) {
-            std::cerr << "[AI Demosaic] 無法開啟模型檔案: " << modelPath << std::endl;
-            return ErrCode::DemosaicFailed;
-        }
-
-        std::streamsize model_size = model_file.tellg();
-        model_file.seekg(0, std::ios::beg);
-
-        std::vector<char> model_buffer(model_size);
-        if (!model_file.read(model_buffer.data(), model_size)) {
-            std::cerr << "[AI Demosaic] 讀取模型內容失敗" << std::endl;
-            return ErrCode::DemosaicFailed;
-        }
-        model_file.close(); // 讀取完成後立刻關閉檔案，不留鎖定
-
-        // 5. 建立 Session (使用 Memory Buffer 多載版本)
-        ort_session = std::make_unique<Ort::Session>(
-            *ort_env,
-            model_buffer.data(),
-            model_size,
-            session_options
-        );
-
-        // 6. 解析 Input/Output Node 名稱
-        Ort::AllocatorWithDefaultOptions allocator;
-        auto input_name_ptr = ort_session->GetInputNameAllocated(0, allocator);
-        auto output_name_ptr = ort_session->GetOutputNameAllocated(0, allocator);
-
-        ort_input_name = input_name_ptr.get();
-        ort_output_name = output_name_ptr.get();
-
-        ai_model_path = path_str;
-        return ErrCode::Ok;
+        return get_shared_onnx_denoise_runner().load(modelPath) ? ErrCode::Ok : ErrCode::DemosaicFailed;
     }
     catch (const std::exception& e) {
         std::cerr << "[AI Demosaic] Model loading failed: " << e.what() << std::endl;
         return ErrCode::DemosaicFailed;
     }
+    //try {
+
+    //    if (!modelPath || modelPath[0] == '\0') {
+    //        return ErrCode::InvalidInput;
+    //    }
+
+    //    const std::string path_str(modelPath);
+    //    if (ort_session && ai_model_path == path_str) {
+    //        return ErrCode::Ok;
+    //    }
+
+    //    // 1. 只有在尚未建立 Env 時才初始化 (Lazy Init)
+    //    if (!ort_env) {
+    //        ort_env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "AIDemosaic");
+    //    }
+
+    //    // 2. 設定 SessionOptions
+    //    Ort::SessionOptions session_options;
+    //    session_options.SetIntraOpNumThreads(2);
+    //    session_options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+
+    //    // 3. 嘗試掛載 CUDA 加速 (若無 GPU 或失敗會自動 fallback 到 CPU)
+    //    bool is_cuda_enabled = false;
+    //    try {
+    //        OrtCUDAProviderOptions cuda_options;
+    //        cuda_options.device_id = 0;
+
+    //        session_options.AppendExecutionProvider_CUDA(cuda_options);
+    //        is_cuda_enabled = true;
+    //        std::cout << "⚡ 已嘗試掛載 CUDA Provider..." << std::endl;
+    //    }
+    //    catch (const Ort::Exception& e) {
+    //        std::cerr << "⚠️ CUDA 掛載失敗 (Ort::Exception): " << e.what() << std::endl;
+    //        std::cerr << "👉 將自動退回純 CPU 模式執行。" << std::endl;
+    //        is_cuda_enabled = false;
+    //    }
+
+    //    std::ifstream model_file(modelPath, std::ios::binary | std::ios::ate);
+    //    if (!model_file.is_open()) {
+    //        std::cerr << "[AI Demosaic] 無法開啟模型檔案: " << modelPath << std::endl;
+    //        return ErrCode::DemosaicFailed;
+    //    }
+
+    //    std::streamsize model_size = model_file.tellg();
+    //    model_file.seekg(0, std::ios::beg);
+
+    //    std::vector<char> model_buffer(model_size);
+    //    if (!model_file.read(model_buffer.data(), model_size)) {
+    //        std::cerr << "[AI Demosaic] 讀取模型內容失敗" << std::endl;
+    //        return ErrCode::DemosaicFailed;
+    //    }
+    //    model_file.close(); // 讀取完成後立刻關閉檔案，不留鎖定
+
+    //    // 5. 建立 Session (使用 Memory Buffer 多載版本)
+    //    ort_session = std::make_unique<Ort::Session>(
+    //        *ort_env,
+    //        model_buffer.data(),
+    //        model_size,
+    //        session_options
+    //    );
+
+    //    // 6. 解析 Input/Output Node 名稱
+    //    Ort::AllocatorWithDefaultOptions allocator;
+    //    auto input_name_ptr = ort_session->GetInputNameAllocated(0, allocator);
+    //    auto output_name_ptr = ort_session->GetOutputNameAllocated(0, allocator);
+
+    //    ort_input_name = input_name_ptr.get();
+    //    ort_output_name = output_name_ptr.get();
+
+    //    ai_model_path = path_str;
+    //    return ErrCode::Ok;
+    //}
+    //catch (const std::exception& e) {
+    //    std::cerr << "[AI Demosaic] Model loading failed: " << e.what() << std::endl;
+    //    return ErrCode::DemosaicFailed;
+    //}
 }
 
 // 使用已載入模型進行推論
@@ -751,216 +777,7 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
 {
     try {
         if (raw.empty()) return ErrCode::EmptyImage;
-        if (!ort_session) {
-            std::cerr << "aiDenoise: ONNX Session not initialized! Please call setAiDenoiseModel first." << std::endl;
-            return ErrCode::InvalidInput;
-        }
-
-        gammaCorrection(raw, 2.2f);
-
-        // 確保 raw 為 single-channel 或多通道 float (0..1)
-        cv::Mat inputMat;
-        if (raw.type() == CV_32F) {
-            inputMat = raw;
-        }
-        else if (raw.type() == CV_16U) {
-            raw.convertTo(inputMat, CV_32F, 1.0 / 65535.0);
-        }
-        else if (raw.type() == CV_8U) {
-            raw.convertTo(inputMat, CV_32F, 1.0 / 255.0);
-        }
-        else {
-            return ErrCode::InvalidInput;
-        }
-
-        std::cerr << "aiDenoise: inputMat size = " << inputMat.cols << "x" << inputMat.rows
-            << ", channels = " << inputMat.channels() << ", type = " << inputMat.type() << std::endl;
-
-        // 若輸入為 single-channel (Bayer Raw)，拆成 4 通道 (H/2, W/2, 4)
-        cv::Mat modelInput;
-        if (inputMat.channels() == 1) {
-            int H = inputMat.rows;
-            int W = inputMat.cols;
-
-            if ((H % 2) != 0 || (W % 2) != 0) {
-                std::cerr << "aiDenoise: Bayer raw dimensions must be even. H=" << H << " W=" << W << std::endl;
-                return ErrCode::InvalidInput;
-            }
-
-            int h2 = H / 2;
-            int w2 = W / 2;
-
-            cv::Mat chR(h2, w2, CV_32F);
-            cv::Mat chG1(h2, w2, CV_32F);
-            cv::Mat chG2(h2, w2, CV_32F);
-            cv::Mat chB(h2, w2, CV_32F);
-
-            for (int y = 0; y < h2; ++y) {
-                const float* row0 = inputMat.ptr<float>(y * 2);
-                const float* row1 = inputMat.ptr<float>(y * 2 + 1);
-                float* pR = chR.ptr<float>(y);
-                float* pG1 = chG1.ptr<float>(y);
-                float* pG2 = chG2.ptr<float>(y);
-                float* pB = chB.ptr<float>(y);
-                for (int x = 0; x < w2; ++x) {
-                    pR[x] = row0[x * 2];       // (0,0)
-                    pG1[x] = row0[x * 2 + 1];   // (0,1)
-                    pG2[x] = row1[x * 2];       // (1,0)
-                    pB[x] = row1[x * 2 + 1];   // (1,1)
-                }
-            }
-
-            //// Clip 到 0..1
-            //cv::threshold(chR, chR, 0.0, 0.0, cv::THRESH_TOZERO);
-            //cv::threshold(chR, chR, 1.0, 1.0, cv::THRESH_TRUNC);
-
-            //cv::threshold(chG1, chG1, 0.0, 0.0, cv::THRESH_TOZERO);
-            //cv::threshold(chG1, chG1, 1.0, 1.0, cv::THRESH_TRUNC);
-
-            //cv::threshold(chG2, chG2, 0.0, 0.0, cv::THRESH_TOZERO);
-            //cv::threshold(chG2, chG2, 1.0, 1.0, cv::THRESH_TRUNC);
-
-            //cv::threshold(chB, chB, 0.0, 0.0, cv::THRESH_TOZERO);
-            //cv::threshold(chB, chB, 1.0, 1.0, cv::THRESH_TRUNC);
-
-            std::vector<cv::Mat> raw4ch_vec = { chR, chG1, chG2, chB };
-            cv::Mat raw4ch;
-            cv::merge(raw4ch_vec, raw4ch); // (H/2, W/2, 4)
-
-            std::cerr << "aiDenoise: assembled raw4ch size = " << raw4ch.cols << "x" << raw4ch.rows
-                << ", channels = " << raw4ch.channels() << std::endl;
-
-            modelInput = raw4ch;
-        }
-        else {
-            modelInput = inputMat;
-        }
-
-        // =========================================================================
-        // 💡 ONNX Runtime 前處理：將 HWC cv::Mat 轉為 NCHW 記憶體佈局的 float 向量
-        // =========================================================================
-        int inH = modelInput.rows;
-        int inW = modelInput.cols;
-        int inC = modelInput.channels();
-
-        std::vector<float> inputTensorValues(1 * inC * inH * inW);
-
-        // 分離通道填入 NCHW 佈局 (Planar layout)
-        std::vector<cv::Mat> inputChannels(inC);
-        for (int c = 0; c < inC; ++c) {
-            // 指向 inputTensorValues 對應通道的起始記憶體區塊
-            inputChannels[c] = cv::Mat(inH, inW, CV_32F, inputTensorValues.data() + c * (inH * inW));
-        }
-        // cv::split 會直接將 HWC Mat 自動解開並複製到 inputTensorValues 連續記憶體中
-        cv::split(modelInput, inputChannels);
-
-        // 建立 ONNX Input Tensor
-        std::vector<int64_t> inputDims = { 1, inC, inH, inW };
-        Ort::MemoryInfo memoryInfo = Ort::MemoryInfo::CreateCpu(OrtAllocatorType::OrtArenaAllocator, OrtMemType::OrtMemTypeDefault);
-
-        Ort::Value inputTensor = Ort::Value::CreateTensor<float>(
-            memoryInfo, inputTensorValues.data(), inputTensorValues.size(),
-            inputDims.data(), inputDims.size()
-        );
-
-        // =========================================================================
-        // 💡 執行 ONNX Runtime 推論
-        // =========================================================================
-        const char* inputNames[] = { ort_input_name.c_str() };
-        const char* outputNames[] = { ort_output_name.c_str() };
-
-        std::vector<Ort::Value> outputTensors;
-        try {
-            outputTensors = ort_session->Run(
-                Ort::RunOptions{ nullptr },
-                inputNames, &inputTensor, 1,
-                outputNames, 1
-            );
-        }
-        catch (const Ort::Exception& e) {
-            std::cerr << "ONNX Runtime inference failed: " << e.what() << std::endl;
-            return ErrCode::DenoiseFailed;
-        }
-
-        if (outputTensors.empty() || !outputTensors[0].IsTensor()) {
-            std::cerr << "Invalid output tensor from ONNX Runtime" << std::endl;
-            return ErrCode::DenoiseFailed;
-        }
-
-        // =========================================================================
-        // 💡 解析輸出 Tensor (NCHW -> cv::Mat)
-        // =========================================================================
-        auto tensorInfo = outputTensors[0].GetTensorTypeAndShapeInfo();
-        std::vector<int64_t> outDims = tensorInfo.GetShape();
-
-        if (outDims.size() != 4) {
-            std::cerr << "Unexpected output dimensions from model: " << outDims.size() << std::endl;
-            return ErrCode::DenoiseFailed;
-        }
-
-        int outN = static_cast<int>(outDims[0]);
-        int outC = static_cast<int>(outDims[1]);
-        int outH = static_cast<int>(outDims[2]);
-        int outW = static_cast<int>(outDims[3]);
-
-        if (outN < 1 || outC != 4) {
-            std::cerr << "Model output channels not 4: " << outC << std::endl;
-            return ErrCode::DenoiseFailed;
-        }
-
-        // 取得輸出 float 陣列指標
-        // float* floatResults = outputTensors[0].GetTensorMutableData<float>();
-
-        // 將 NCHW 轉回 OpenCV 通道列表
-        // std::vector<cv::Mat> outChannels;
-        // outChannels.reserve(outC);
-        // for (int i = 0; i < outC; ++i) {
-        //     // 指向 Channel i 的起點並 clone 以擁有獨占記憶體
-        //     cv::Mat ch(outH, outW, CV_32F, floatResults + i * (outH * outW));
-        //     outChannels.push_back(ch.clone());
-        // }
-
-
-        // // 1. 確保分離或取得 4 個通道的 Mat (假設順序為 R, G1, G2, B)
-        // cv::Mat chR = outChannels[0];
-        // cv::Mat chG1 = outChannels[1];
-        // cv::Mat chG2 = outChannels[2];
-        // cv::Mat chB = outChannels[3];
-
-        // int h2 = chR.rows;
-        // int w2 = chR.cols;
-
-        // // 2. 建立目標完整 Bayer 影像 (高度與寬度加倍)
-        // //cv::Mat raw(h2 * 2, w2 * 2, CV_32F);
-
-        // // 3. 將 4 個通道填回對應的 Bayer 網格位置
-        // for (int y = 0; y < h2; ++y) {
-        //     float* row0 = raw.ptr<float>(y * 2);
-        //     float* row1 = raw.ptr<float>(y * 2 + 1);
-
-        //     const float* pR = chR.ptr<float>(y);
-        //     const float* pG1 = chG1.ptr<float>(y);
-        //     const float* pG2 = chG2.ptr<float>(y);
-        //     const float* pB = chB.ptr<float>(y);
-
-        //     for (int x = 0; x < w2; ++x) {
-        //         row0[x * 2] = pR[x];   // (0,0) R
-        //         row0[x * 2 + 1] = pG1[x];  // (0,1) G1
-        //         row1[x * 2] = pG2[x];  // (1,0) G2
-        //         row1[x * 2 + 1] = pB[x];   // (1,1) B
-        //     }
-        // }
-        if (outN != 1 || outC != 4) {
-            std::cerr << "Unexpected model output shape: N=" << outN << ", C=" << outC << std::endl;
-            return ErrCode::DenoiseFailed;
-        }
-
-        float* floatResults = outputTensors[0].GetTensorMutableData<float>();
-
-        unpackNchwToBayer(floatResults, outH, outW, raw);
-        gammaCorrection(raw, 1.0f / 2.2f);
-
-        return ErrCode::Ok;
+        return get_shared_onnx_denoise_runner().run(raw) ? ErrCode::Ok : ErrCode::DenoiseFailed;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in aiDenoise: " << ex.what() << std::endl;
@@ -970,18 +787,237 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
         std::cerr << "Unknown exception in aiDenoise" << std::endl;
         return ErrCode::Unknown;
     }
+    //try {
+    //    if (raw.empty()) return ErrCode::EmptyImage;
+    //    if (!ort_session) {
+    //        std::cerr << "aiDenoise: ONNX Session not initialized! Please call setAiDenoiseModel first." << std::endl;
+    //        return ErrCode::InvalidInput;
+    //    }
+
+    //    gammaCorrection(raw, 2.2f);
+
+    //    // 確保 raw 為 single-channel 或多通道 float (0..1)
+    //    cv::Mat inputMat;
+    //    if (raw.type() == CV_32F) {
+    //        inputMat = raw;
+    //    }
+    //    else if (raw.type() == CV_16U) {
+    //        raw.convertTo(inputMat, CV_32F, 1.0 / 65535.0);
+    //    }
+    //    else if (raw.type() == CV_8U) {
+    //        raw.convertTo(inputMat, CV_32F, 1.0 / 255.0);
+    //    }
+    //    else {
+    //        return ErrCode::InvalidInput;
+    //    }
+
+    //    std::cerr << "aiDenoise: inputMat size = " << inputMat.cols << "x" << inputMat.rows
+    //        << ", channels = " << inputMat.channels() << ", type = " << inputMat.type() << std::endl;
+
+    //    // 若輸入為 single-channel (Bayer Raw)，拆成 4 通道 (H/2, W/2, 4)
+    //    cv::Mat modelInput;
+    //    if (inputMat.channels() == 1) {
+    //        int H = inputMat.rows;
+    //        int W = inputMat.cols;
+
+    //        if ((H % 2) != 0 || (W % 2) != 0) {
+    //            std::cerr << "aiDenoise: Bayer raw dimensions must be even. H=" << H << " W=" << W << std::endl;
+    //            return ErrCode::InvalidInput;
+    //        }
+
+    //        int h2 = H / 2;
+    //        int w2 = W / 2;
+
+    //        cv::Mat chR(h2, w2, CV_32F);
+    //        cv::Mat chG1(h2, w2, CV_32F);
+    //        cv::Mat chG2(h2, w2, CV_32F);
+    //        cv::Mat chB(h2, w2, CV_32F);
+
+    //        for (int y = 0; y < h2; ++y) {
+    //            const float* row0 = inputMat.ptr<float>(y * 2);
+    //            const float* row1 = inputMat.ptr<float>(y * 2 + 1);
+    //            float* pR = chR.ptr<float>(y);
+    //            float* pG1 = chG1.ptr<float>(y);
+    //            float* pG2 = chG2.ptr<float>(y);
+    //            float* pB = chB.ptr<float>(y);
+    //            for (int x = 0; x < w2; ++x) {
+    //                pR[x] = row0[x * 2];       // (0,0)
+    //                pG1[x] = row0[x * 2 + 1];   // (0,1)
+    //                pG2[x] = row1[x * 2];       // (1,0)
+    //                pB[x] = row1[x * 2 + 1];   // (1,1)
+    //            }
+    //        }
+
+    //        //// Clip 到 0..1
+    //        //cv::threshold(chR, chR, 0.0, 0.0, cv::THRESH_TOZERO);
+    //        //cv::threshold(chR, chR, 1.0, 1.0, cv::THRESH_TRUNC);
+
+    //        //cv::threshold(chG1, chG1, 0.0, 0.0, cv::THRESH_TOZERO);
+    //        //cv::threshold(chG1, chG1, 1.0, 1.0, cv::THRESH_TRUNC);
+
+    //        //cv::threshold(chG2, chG2, 0.0, 0.0, cv::THRESH_TOZERO);
+    //        //cv::threshold(chG2, chG2, 1.0, 1.0, cv::THRESH_TRUNC);
+
+    //        //cv::threshold(chB, chB, 0.0, 0.0, cv::THRESH_TOZERO);
+    //        //cv::threshold(chB, chB, 1.0, 1.0, cv::THRESH_TRUNC);
+
+    //        std::vector<cv::Mat> raw4ch_vec = { chR, chG1, chG2, chB };
+    //        cv::Mat raw4ch;
+    //        cv::merge(raw4ch_vec, raw4ch); // (H/2, W/2, 4)
+
+    //        std::cerr << "aiDenoise: assembled raw4ch size = " << raw4ch.cols << "x" << raw4ch.rows
+    //            << ", channels = " << raw4ch.channels() << std::endl;
+
+    //        modelInput = raw4ch;
+    //    }
+    //    else {
+    //        modelInput = inputMat;
+    //    }
+
+    //    // =========================================================================
+    //    // 💡 ONNX Runtime 前處理：將 HWC cv::Mat 轉為 NCHW 記憶體佈局的 float 向量
+    //    // =========================================================================
+    //    int inH = modelInput.rows;
+    //    int inW = modelInput.cols;
+    //    int inC = modelInput.channels();
+
+    //    std::vector<float> inputTensorValues(1 * inC * inH * inW);
+
+    //    // 分離通道填入 NCHW 佈局 (Planar layout)
+    //    std::vector<cv::Mat> inputChannels(inC);
+    //    for (int c = 0; c < inC; ++c) {
+    //        // 指向 inputTensorValues 對應通道的起始記憶體區塊
+    //        inputChannels[c] = cv::Mat(inH, inW, CV_32F, inputTensorValues.data() + c * (inH * inW));
+    //    }
+    //    // cv::split 會直接將 HWC Mat 自動解開並複製到 inputTensorValues 連續記憶體中
+    //    cv::split(modelInput, inputChannels);
+
+    //    // 建立 ONNX Input Tensor
+    //    std::vector<int64_t> inputDims = { 1, inC, inH, inW };
+    //    Ort::MemoryInfo memoryInfo = Ort::MemoryInfo::CreateCpu(OrtAllocatorType::OrtArenaAllocator, OrtMemType::OrtMemTypeDefault);
+
+    //    Ort::Value inputTensor = Ort::Value::CreateTensor<float>(
+    //        memoryInfo, inputTensorValues.data(), inputTensorValues.size(),
+    //        inputDims.data(), inputDims.size()
+    //    );
+
+    //    // =========================================================================
+    //    // 💡 執行 ONNX Runtime 推論
+    //    // =========================================================================
+    //    const char* inputNames[] = { ort_input_name.c_str() };
+    //    const char* outputNames[] = { ort_output_name.c_str() };
+
+    //    std::vector<Ort::Value> outputTensors;
+    //    try {
+    //        outputTensors = ort_session->Run(
+    //            Ort::RunOptions{ nullptr },
+    //            inputNames, &inputTensor, 1,
+    //            outputNames, 1
+    //        );
+    //    }
+    //    catch (const Ort::Exception& e) {
+    //        std::cerr << "ONNX Runtime inference failed: " << e.what() << std::endl;
+    //        return ErrCode::DenoiseFailed;
+    //    }
+
+    //    if (outputTensors.empty() || !outputTensors[0].IsTensor()) {
+    //        std::cerr << "Invalid output tensor from ONNX Runtime" << std::endl;
+    //        return ErrCode::DenoiseFailed;
+    //    }
+
+    //    // =========================================================================
+    //    // 💡 解析輸出 Tensor (NCHW -> cv::Mat)
+    //    // =========================================================================
+    //    auto tensorInfo = outputTensors[0].GetTensorTypeAndShapeInfo();
+    //    std::vector<int64_t> outDims = tensorInfo.GetShape();
+
+    //    if (outDims.size() != 4) {
+    //        std::cerr << "Unexpected output dimensions from model: " << outDims.size() << std::endl;
+    //        return ErrCode::DenoiseFailed;
+    //    }
+
+    //    int outN = static_cast<int>(outDims[0]);
+    //    int outC = static_cast<int>(outDims[1]);
+    //    int outH = static_cast<int>(outDims[2]);
+    //    int outW = static_cast<int>(outDims[3]);
+
+    //    if (outN < 1 || outC != 4) {
+    //        std::cerr << "Model output channels not 4: " << outC << std::endl;
+    //        return ErrCode::DenoiseFailed;
+    //    }
+
+    //    // 取得輸出 float 陣列指標
+    //    // float* floatResults = outputTensors[0].GetTensorMutableData<float>();
+
+    //    // 將 NCHW 轉回 OpenCV 通道列表
+    //    // std::vector<cv::Mat> outChannels;
+    //    // outChannels.reserve(outC);
+    //    // for (int i = 0; i < outC; ++i) {
+    //    //     // 指向 Channel i 的起點並 clone 以擁有獨占記憶體
+    //    //     cv::Mat ch(outH, outW, CV_32F, floatResults + i * (outH * outW));
+    //    //     outChannels.push_back(ch.clone());
+    //    // }
+
+
+    //    // // 1. 確保分離或取得 4 個通道的 Mat (假設順序為 R, G1, G2, B)
+    //    // cv::Mat chR = outChannels[0];
+    //    // cv::Mat chG1 = outChannels[1];
+    //    // cv::Mat chG2 = outChannels[2];
+    //    // cv::Mat chB = outChannels[3];
+
+    //    // int h2 = chR.rows;
+    //    // int w2 = chR.cols;
+
+    //    // // 2. 建立目標完整 Bayer 影像 (高度與寬度加倍)
+    //    // //cv::Mat raw(h2 * 2, w2 * 2, CV_32F);
+
+    //    // // 3. 將 4 個通道填回對應的 Bayer 網格位置
+    //    // for (int y = 0; y < h2; ++y) {
+    //    //     float* row0 = raw.ptr<float>(y * 2);
+    //    //     float* row1 = raw.ptr<float>(y * 2 + 1);
+
+    //    //     const float* pR = chR.ptr<float>(y);
+    //    //     const float* pG1 = chG1.ptr<float>(y);
+    //    //     const float* pG2 = chG2.ptr<float>(y);
+    //    //     const float* pB = chB.ptr<float>(y);
+
+    //    //     for (int x = 0; x < w2; ++x) {
+    //    //         row0[x * 2] = pR[x];   // (0,0) R
+    //    //         row0[x * 2 + 1] = pG1[x];  // (0,1) G1
+    //    //         row1[x * 2] = pG2[x];  // (1,0) G2
+    //    //         row1[x * 2 + 1] = pB[x];   // (1,1) B
+    //    //     }
+    //    // }
+    //    if (outN != 1 || outC != 4) {
+    //        std::cerr << "Unexpected model output shape: N=" << outN << ", C=" << outC << std::endl;
+    //        return ErrCode::DenoiseFailed;
+    //    }
+
+    //    float* floatResults = outputTensors[0].GetTensorMutableData<float>();
+
+    //    unpackNchwToBayer(floatResults, outH, outW, raw);
+    //    gammaCorrection(raw, 1.0f / 2.2f);
+
+    //    return ErrCode::Ok;
+    //}
+    //catch (const std::exception& ex) {
+    //    std::cerr << "Exception in aiDenoise: " << ex.what() << std::endl;
+    //    return ErrCode::Exception;
+    //}
+    //catch (...) {
+    //    std::cerr << "Unknown exception in aiDenoise" << std::endl;
+    //    return ErrCode::Unknown;
+    //}
 }
 
 // 用指定 modelPath 直接推論（單次）
 ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
 {
     try {
-        // 1. 載入模型（若失敗會回傳錯誤）
-        ErrCode ec = setAiDenoiseModel(modelPath);
-        if (ec != ErrCode::Ok) return ec;
-
-        // 2. 執行 denoise
-        return aiDenoise(raw);
+        if (!modelPath || modelPath[0] == '\0') {
+            return ErrCode::InvalidInput;
+        }
+        return get_shared_onnx_denoise_runner().runWithModel(raw, modelPath) ? ErrCode::Ok : ErrCode::DenoiseFailed;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in aiDenoiseWithModel: " << ex.what() << std::endl;
@@ -991,13 +1027,33 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
         std::cerr << "Unknown exception in aiDenoiseWithModel" << std::endl;
         return ErrCode::Unknown;
     }
+    //try {
+    //    // 1. 載入模型（若失敗會回傳錯誤）
+    //    ErrCode ec = setAiDenoiseModel(modelPath);
+    //    if (ec != ErrCode::Ok) return ec;
+
+    //    // 2. 執行 denoise
+    //    return aiDenoise(raw);
+    //}
+    //catch (const std::exception& ex) {
+    //    std::cerr << "Exception in aiDenoiseWithModel: " << ex.what() << std::endl;
+    //    return ErrCode::Exception;
+    //}
+    //catch (...) {
+    //    std::cerr << "Unknown exception in aiDenoiseWithModel" << std::endl;
+    //    return ErrCode::Unknown;
+    //}
 }
 
 #if defined(ENABLE_TENSORRT)
 
     struct ISP::TrtDenoiseImpl {
         TrtLogger logger;
-        std::unique_ptr<nvinfer1::IRuntime> runtime;
+        std::unique_ptr<
+            
+            
+            
+            1::IRuntime> runtime;
         std::unique_ptr<nvinfer1::ICudaEngine> engine;
         std::unique_ptr<nvinfer1::IExecutionContext> context;
         cudaStream_t stream = nullptr;
@@ -1017,12 +1073,6 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
         }
     };
 
-    ISP::~ISP() {
-    #if defined(ENABLE_TENSORRT)
-        delete trt_impl_;
-        trt_impl_ = nullptr;
-    #endif
-    }
     
     ISP::ErrCode ISP::setAiDenoiseEngine(const char* enginePath) {
         try {
@@ -1159,8 +1209,6 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
         if (ec != ErrCode::Ok) return ec;
         return aiDenoiseTrt(raw);
 }
-#else
-    ISP::~ISP() = default;
 #endif
 
 // ========================================
@@ -1661,25 +1709,30 @@ static double getBiggestMean(const cv::Mat& channel, double ratio)
 
 
 ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const int width, const float black, const float white, 
-    const float Norm_Target, const std::vector<float> cam_mul, cv::Mat& cam_rgb, const std::string modelPath)
+    const float Norm_Target, const std::vector<float> cam_mul, cv::Mat& cam_rgb, const std::string modelPath, IspStageTimingsMs* out_timings)
 {
     ISP::ErrCode ec = ISP::ErrCode::Ok;
+    CpuStageTimer t_total;
+    IspStageTimingsMs timings{};
     //......................................................................................................//
 
     // 白電平校正
     if (ISP::bool_params["DoWhiteBlackLevel"] && !raw32.empty())
     {
+        CpuStageTimer t;
         ec = ISP::blackAndWhiteLevelCorrection(raw32, black, white);
         if (ec != ISP::ErrCode::Ok) {
             std::cerr << "blackAndWhiteLevelCorrection failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return ec;
         }
+        timings.wbl = t.elapsed_ms();
     }
     //......................................................................................................//
     // 白平衡
 
     if (ISP::bool_params["DoAWB"] && !raw32.empty())
     {
+        CpuStageTimer t;
         double gain_R = 1;
         double gain_G = 1;
         double gain_B = 1;
@@ -1743,23 +1796,27 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
         default:
             break;
         }
+        timings.awb = t.elapsed_ms();
     }
     
 
     //......................................................................................................//
     if (ISP::bool_params["DoNormalize"] && !raw32.empty())
     {
+        CpuStageTimer t;
         ec = ISP::normalizeExposureByP50_RGGB(raw32, Norm_Target);
         if (ec != ISP::ErrCode::Ok) {
             std::cerr << "calExposureGainByP50_RGGB failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return ec;
         }
+        timings.normalize = t.elapsed_ms();
     }
     
     //......................................................................................................//
 
     if (ISP::bool_params["DoDenoise"] && !raw32.empty())
     {
+        CpuStageTimer t;
         ISP::Denoise_Method Method = getParamDenoise();
         switch (Method)
         {
@@ -1795,6 +1852,7 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
             break;
         #endif
         }
+        timings.denoise = t.elapsed_ms();
     }
 
     //......................................................................................................//
@@ -1802,11 +1860,13 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
     // 去馬賽克 (Demosaic)
     if (ISP::bool_params["DoDemosaic"] && !raw32.empty())
     {
+        CpuStageTimer t;
         ec = ISP::demosaic(raw32, bgr32);
         if (ec != ISP::ErrCode::Ok) {
             std::cerr << "Demosaic failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return ec;
         }
+        timings.demosaic = t.elapsed_ms();
     }
     
 
@@ -1816,11 +1876,13 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
     // 色彩校正
     if (ISP::bool_params["DoCCM"] && !bgr32.empty())
     {
+        CpuStageTimer t;
         ec = ISP::colorCorrection(bgr32, cam_rgb);
         if (ec != ISP::ErrCode::Ok) {
             std::cerr << "Color correction failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return ec;
         }
+        timings.ccm = t.elapsed_ms();
     }
 
     //......................................................................................................//
@@ -1829,11 +1891,13 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
     // 色調映射
     if (ISP::bool_params["DoGamma"] && !bgr32.empty())
     {
+        CpuStageTimer t;
         ec = ISP::gammaCorrection(bgr32, 2.2f);
         if (ec != ISP::ErrCode::Ok) {
             std::cerr << "gammaCorrection failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return ec;
         }
+        timings.gamma = t.elapsed_ms();
     }
 
     //......................................................................................................//
@@ -1841,15 +1905,19 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
     // 銳化
     if (ISP::bool_params["DoSharpen"] && !bgr32.empty())
     {
+        CpuStageTimer t;
         ec = ISP::sharpening(bgr32, 0.5);
         if (ec != ISP::ErrCode::Ok) {
             std::cerr << "sharpening failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return ec;
         }
+        timings.sharpen = t.elapsed_ms();
     }
     cv::threshold(bgr32, bgr32, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
     cv::threshold(bgr32, bgr32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
+    timings.total_ms = t_total.elapsed_ms();
+    *out_timings = timings;
     return ISP::ErrCode::Ok;
 }
 

@@ -46,7 +46,7 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>Application</ConfigurationType>
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
     <PlatformToolset>v143</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
@@ -111,7 +111,7 @@
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;_CONSOLE;ENABLE_CUDA;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <AdditionalIncludeDirectories>C:\opencv\build\include;$(ProjectDir)packages\LibRaw-0.21.4;$(ProjectDir)packages\onnxruntime-win-x64-gpu_cuda13-1.29.0\include;C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.3\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
@@ -131,7 +131,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;_CONSOLE;ENABLE_CUDA;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <AdditionalIncludeDirectories>C:\opencv\build\include;$(ProjectDir)packages\LibRaw-0.21.4;$(ProjectDir)packages\onnxruntime-win-x64-gpu_cuda13-1.29.0\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
@@ -147,16 +147,23 @@
   <ItemGroup>
     <ClCompile Include="isp.cpp" />
     <ClCompile Include="isp_c.cpp" />
+    <CudaCompile Include="isp_gpu_bilateral.cu">
+      <FileType>Document</FileType>
+    </CudaCompile>
     <ClCompile Include="ISP_gpu_lifecycle.cpp">
-      <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ENABLE_CUDA;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <ClCompile Include="isp_gpu_onnx.cpp" />
+    <ClCompile Include="isp_gpu_trt.cpp" />
     <ClCompile Include="main.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="gpu_isp_context.h" />
+    <ClInclude Include="isp_gpu_context.h" />
     <ClInclude Include="isp.h" />
     <ClInclude Include="isp_c.h" />
-    <ClInclude Include="isp_gpu_kernels.h" />
+    <ClInclude Include="isp_gpu_kernels.cuh" />
+    <ClInclude Include="isp_gpu_denoise.h" />
+    <ClInclude Include="isp_gpu_onnx.h" />
   </ItemGroup>
   <ItemGroup>
     <CudaCompile Include="isp_gpu_kernels.cu">

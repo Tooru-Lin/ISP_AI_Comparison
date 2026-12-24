@@ -1,10 +1,5 @@
 #pragma once
 
-// ========================================
-// ISP C �y���]�˼h (extern "C" DLL Interface)
-// �ϥ� C �y�����檺���f�A���\��y���ե�
-// ========================================
-
 #ifdef _WIN32
 #ifdef ISP_DLL_EXPORT
 #define ISP_API __declspec(dllexport)
@@ -71,6 +66,20 @@ extern "C" {
         int type;  // OpenCV type (CV_8U, CV_32F, etc.)
         int step;  // ��B�� (bytes)
     } ISP_Mat;
+
+    typedef struct ISP_StageTimingsMs {
+        double h2d_or_pack;
+        double wbl;
+        double awb;
+        double normalize;
+        double denoise;
+        double demosaic;
+        double ccm;
+        double gamma;
+        double sharpen;
+        double d2h_or_convert;
+        double total_ms;
+    } ISP_StageTimingsMs;
 
     extern "C" ISP_API void FreeISPMat(ISP_Mat* mat) {
         if (!mat) return;
@@ -256,7 +265,7 @@ extern "C" {
         ISP_Context* ctx,
         ISP_Mat* raw);
 
-    ISP_ErrCode ISP_Measure(
+    ISP_API ISP_ErrCode ISP_Measure(
         ISP_Context* ctx,
         ISP_Mat* raw,
         ISP_Mat* out_bgr32,
@@ -267,7 +276,23 @@ extern "C" {
         const float Norm_Target,
         const float* cam_mul,
         ISP_Mat* ccm,
-        const char* modelPath
+        const char* modelPath,
+        ISP_StageTimingsMs* out_timings
+    );
+
+    ISP_API ISP_ErrCode ISP_Measure_GPU(
+        ISP_Context* ctx,
+        ISP_Mat* raw,
+        ISP_Mat* out_bgr32,
+        const int width,
+        const int height,
+        const int black,
+        const int white,
+        const float Norm_Target,
+        const float* cam_mul,
+        ISP_Mat* ccm,
+        const char* modelPath,
+        ISP_StageTimingsMs* out_timings
     );
 #ifdef __cplusplus
 }

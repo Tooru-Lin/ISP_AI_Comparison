@@ -27,6 +27,12 @@
     <ClCompile Include="ISP_gpu_lifecycle.cpp">
       <Filter>來源檔案</Filter>
     </ClCompile>
+    <ClCompile Include="isp_gpu_trt.cpp">
+      <Filter>來源檔案</Filter>
+    </ClCompile>
+    <ClCompile Include="isp_gpu_onnx.cpp">
+      <Filter>來源檔案</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="isp.h">
@@ -35,15 +41,24 @@
     <ClInclude Include="isp_c.h">
       <Filter>標頭檔</Filter>
     </ClInclude>
-    <ClInclude Include="gpu_isp_context.h">
+    <ClInclude Include="isp_gpu_context.h">
       <Filter>標頭檔</Filter>
     </ClInclude>
-    <ClInclude Include="isp_gpu_kernels.h">
+    <ClInclude Include="isp_gpu_kernels.cuh">
+      <Filter>標頭檔</Filter>
+    </ClInclude>
+    <ClInclude Include="isp_gpu_denoise.h">
+      <Filter>標頭檔</Filter>
+    </ClInclude>
+    <ClInclude Include="isp_gpu_onnx.h">
       <Filter>標頭檔</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <CudaCompile Include="isp_gpu_kernels.cu">
+      <Filter>來源檔案</Filter>
+    </CudaCompile>
+    <CudaCompile Include="isp_gpu_bilateral.cu">
       <Filter>來源檔案</Filter>
     </CudaCompile>
   </ItemGroup>

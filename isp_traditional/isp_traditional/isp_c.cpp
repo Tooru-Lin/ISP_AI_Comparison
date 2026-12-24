@@ -5,10 +5,10 @@
 #define ISP_DLL_EXPORT
 #include "isp_c.h"
 #include "isp.h"
+#include "isp_gpu_context.h"
 #include <opencv2/opencv.hpp>
 #include <iostream>
 #include <cstring>
-
 // ========================================
 // ���� ISP ��� (²�檺��ҼҦ�)
 // ========================================
@@ -136,6 +136,7 @@ void ISP_Destroy(ISP_Context* ctx) {
         if (ctx != nullptr) {
             if (ctx->isp_instance != nullptr) {
                 delete reinterpret_cast<ISP*>(ctx->isp_instance);
+                ctx->isp_instance = nullptr;
             }
             delete ctx;
         }
@@ -622,10 +623,10 @@ ISP_Mat* ISP_Mat_Create(int rows, int cols, int type) {
         result->cols = cols;
         result->channels = mat.channels();
         result->type = type;
-        result->step = mat.step;
+        result->step = static_cast<int>(mat.step);
 
         // �ƻs���
-        size_t data_size = mat.step * rows;
+        const size_t data_size = static_cast<size_t>(mat.step) * static_cast<size_t>(rows);
         result->data = new unsigned char[data_size];
         memcpy(result->data, mat.data, data_size);
 
@@ -892,7 +893,8 @@ ISP_ErrCode ISP_Measure(
     const float Norm_Target,
     const float cam_mul[3],
     ISP_Mat* ccm,
-    const char* modelPath
+    const char* modelPath,
+    IspStageTimingsMs* out_timings
     ) {
     try {
         if (ctx == nullptr || raw == nullptr || out_bgr32 == nullptr) {
@@ -924,10 +926,10 @@ ISP_ErrCode ISP_Measure(
             ccm_mat = isp_mat_to_cvmat(ccm);
         }
 
-        
+        IspStageTimingsMs cpp_timings{};
         ISP::ErrCode ec = isp->measure(
             raw_mat, out_mat, height, width, black, white, Norm_Target,
-            cam_mul_vec, ccm_mat, modelPath
+            cam_mul_vec, ccm_mat, modelPath, &cpp_timings
         );
 
         if (ec != ISP::ErrCode::Ok) {
@@ -946,6 +948,107 @@ ISP_ErrCode ISP_Measure(
             if (!fill_isp_mat_from_cvmat(out_u8, out_bgr32)) {
                 return ISP_Exception;
             }
+        }
+        if (ec == ISP::ErrCode::Ok && out_timings != nullptr) {
+            out_timings->h2d_or_pack = cpp_timings.h2d_or_pack;
+            out_timings->wbl = cpp_timings.wbl;
+            out_timings->awb = cpp_timings.awb;
+            out_timings->normalize = cpp_timings.normalize;
+            out_timings->denoise = cpp_timings.denoise;
+            out_timings->demosaic = cpp_timings.demosaic;
+            out_timings->ccm = cpp_timings.ccm;
+            out_timings->gamma = cpp_timings.gamma;
+            out_timings->sharpen = cpp_timings.sharpen;
+            out_timings->d2h_or_convert = cpp_timings.d2h_or_convert;
+            out_timings->total_ms = cpp_timings.total_ms;
+        }
+        return static_cast<ISP_ErrCode>(ec);
+    }
+    catch (const std::exception& ex) {
+        std::cerr << "Exception in ISP_Measure: " << ex.what() << std::endl;
+        return ISP_Exception;
+    }
+}
+
+ISP_ErrCode ISP_Measure_GPU(
+    ISP_Context* ctx,
+    ISP_Mat* raw,
+    ISP_Mat* out_bgr32,
+    const int width,
+    const int height,
+    const int black,
+    const int white,
+    const float Norm_Target,
+    const float* cam_mul,
+    ISP_Mat* ccm,
+    const char* modelPath,
+    ISP_StageTimingsMs* out_timings
+    ) {
+    try {
+        if (ctx == nullptr || raw == nullptr || out_bgr32 == nullptr) {
+            return ISP_InvalidInput;
+        }
+        if (width <= 0 || height <= 0 || black < 0 || white <= black) {
+            return ISP_InvalidInput;
+        }
+        if (cam_mul == nullptr) {
+            return ISP_InvalidInput;
+        }
+        std::vector<float> cam_mul_vec(cam_mul, cam_mul + 3);
+
+        ISP* isp = get_isp_instance(ctx);
+        if (isp == nullptr) {
+            return ISP_InvalidInput;
+        }
+
+        cv::Mat raw_mat = isp_mat_to_cvmat(raw);
+        if (raw_mat.empty()) {
+            return ISP_InvalidInput;
+        }
+
+
+        cv::Mat out_u8;
+        cv::Mat out_mat;
+        cv::Mat ccm_mat;
+        if (ccm != nullptr) {
+            ccm_mat = isp_mat_to_cvmat(ccm);
+        }
+
+        IspStageTimingsMs cpp_timings{};
+        ISP::ErrCode ec = isp->measure_gpu_path(
+            raw_mat, out_mat, height, width, black, white, Norm_Target,
+            cam_mul_vec, ccm_mat, modelPath, &cpp_timings
+        );
+
+        if (ec != ISP::ErrCode::Ok) {
+            return static_cast<ISP_ErrCode>(ec);
+        }
+        if (ec == ISP::ErrCode::Ok) {
+            if (!out_mat.empty()) {
+                // �� out_mat ��ڲ`�רM�w�O�_���W 255.0
+                if (out_mat.depth() == CV_32F || out_mat.depth() == CV_64F) {
+                    out_mat.convertTo(out_u8, CV_8UC3, 255.0);
+                }
+                else {
+                    out_mat.convertTo(out_u8, CV_8UC3);
+                }
+            }
+            if (!fill_isp_mat_from_cvmat(out_u8, out_bgr32)) {
+                return ISP_Exception;
+            }
+        }
+        if (ec == ISP::ErrCode::Ok && out_timings != nullptr) {
+            out_timings->h2d_or_pack = cpp_timings.h2d_or_pack;
+            out_timings->wbl = cpp_timings.wbl;
+            out_timings->awb = cpp_timings.awb;
+            out_timings->normalize = cpp_timings.normalize;
+            out_timings->denoise = cpp_timings.denoise;
+            out_timings->demosaic = cpp_timings.demosaic;
+            out_timings->ccm = cpp_timings.ccm;
+            out_timings->gamma = cpp_timings.gamma;
+            out_timings->sharpen = cpp_timings.sharpen;
+            out_timings->d2h_or_convert = cpp_timings.d2h_or_convert;
+            out_timings->total_ms = cpp_timings.total_ms;
         }
         return static_cast<ISP_ErrCode>(ec);
     }

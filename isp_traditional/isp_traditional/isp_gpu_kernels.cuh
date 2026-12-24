@@ -38,4 +38,16 @@ namespace isp_gpu {
         float* d_raw, int width, int height,
         const BayerGain2x2& gain, cudaStream_t stream);
 
+    void launch_pack_bayer_rggb_to_nchw_gamma_cuda(
+        const float* d_raw, float* d_nchw, int width, int height, float gamma, cudaStream_t stream);
+
+    void launch_unpack_nchw_to_bayer_rggb_gamma_cuda(
+        const float* d_nchw, float* d_raw, int width, int height, float inv_gamma, cudaStream_t stream);
+
+    void undo_p50_normalize_cuda(
+        float* d_raw,
+        int width,
+        int height,
+        float norm_gain_applied,
+        cudaStream_t stream);
 } // namespace isp_gpu

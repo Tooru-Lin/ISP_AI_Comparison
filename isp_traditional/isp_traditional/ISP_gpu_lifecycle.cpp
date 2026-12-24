@@ -1,17 +1,18 @@
-#include "isp.h"
-
 #if defined(ENABLE_CUDA)
+#include "isp.h"
+#include "isp_gpu_context.h"
 #include <cuda_runtime.h>
-#include "gpu_isp_context.h"
 #include <cstring>
 #include <iostream>
 #include <opencv2/opencv.hpp>
-#include "isp_gpu_kernels.h"
+#include "isp_gpu_kernels.cuh"
+#include "isp_gpu_denoise.h"
+
 
 
 namespace {
 
-    void destroy_gpu_context_impl(ISP::GpuIspContext& ctx) {
+    void destroy_gpu_context_impl(GpuIspContext& ctx) {
         if (ctx.stream) {
             cudaStreamSynchronize(ctx.stream);
         }
@@ -31,7 +32,7 @@ namespace {
         ctx.initialized = false;
     }
 
-    bool ensure_gpu_context_impl(ISP::GpuIspContext& ctx, int width, int height) {
+    bool ensure_gpu_context_impl(GpuIspContext& ctx, int width, int height) {
         if (width <= 0 || height <= 0) return false;
 
         if (ctx.initialized && ctx.width == width && ctx.height == height) {
@@ -145,15 +146,15 @@ ISP::ErrCode ISP::measure_gpu_path(
     cv::Mat& raw32, cv::Mat& bgr32,
     int height, int width, float black, float white,
     float Norm_Target, const std::vector<float>& cam_mul,
-    cv::Mat& cam_rgb, const std::string& ModelDir,
-    GpuIspContext& ctx)
+    cv::Mat& cam_rgb, const std::string& modelPath,
+    IspStageTimingsMs* out_timings, GpuIspContext& ctx)
 {
     (void)black;
     (void)white;
     (void)Norm_Target;
     (void)cam_mul;
     (void)cam_rgb;
-    (void)ModelDir;
+    (void)modelPath;
 
     if (raw32.empty() || raw32.type() != CV_32FC1 || raw32.rows != height || raw32.cols != width) {
         return ErrCode::InvalidInput;
@@ -161,7 +162,13 @@ ISP::ErrCode ISP::measure_gpu_path(
     if (!ensure_gpu_context_impl(ctx, width, height)) {
         return ErrCode::Exception;
     }
+    using clock = std::chrono::steady_clock;
+    const auto t_total_start = clock::now();
 
+    GpuPipelineEvents ev(ctx.stream);
+    IspStageTimingsMs timings{};
+
+    const auto t_h2d_cpu0 = clock::now();
     const size_t row_bytes = static_cast<size_t>(width) * sizeof(float);
     for (int y = 0; y < height; ++y) {
         std::memcpy(
@@ -169,85 +176,158 @@ ISP::ErrCode ISP::measure_gpu_path(
             raw32.ptr<const float>(y),
             row_bytes);
     }
-
+    record_start(ev.h2d, ctx.stream, ev.ok);
     if (cudaMemcpyAsync(ctx.d_raw_in, ctx.h_raw, ctx.raw_bytes(),
         cudaMemcpyHostToDevice, ctx.stream) != cudaSuccess) {
         return ErrCode::Exception;
     }
+    record_stop(ev.h2d, ctx.stream, ev.ok);
+    const double h2d_cpu_ms = std::chrono::duration<double, std::milli>(clock::now() - t_h2d_cpu0).count();
 
     float* d_raw_cur = ctx.d_raw_in;
-
     // 1. WBL（in-place on d_raw_cur）
-    if (bool_params["DoWhiteBlackLevel"]) {
+    const bool run_wbl = bool_params["DoWhiteBlackLevel"];
+    record_start(ev.wbl, ctx.stream, ev.ok && run_wbl);
+    if (run_wbl) {
         isp_gpu::launch_wbl_cuda(d_raw_cur, width, height, black, white, ctx.stream);
     }
+    record_stop(ev.wbl, ctx.stream, ev.ok && run_wbl);
 
     // 2. Bayer Gain / AWB（依實際 CFA 排列填入 2x2 gain）
-    if (bool_params["DoAWB"] && cam_mul.size() >= 3) {
+    const bool run_awb = bool_params["DoAWB"] && cam_mul.size() >= 3;
+    record_start(ev.awb, ctx.stream, ev.ok && run_awb);
+    if (run_awb) {
         const float g_ref = (cam_mul[1] > 0.0f) ? cam_mul[1] : 1.0f;
-        isp_gpu::BayerGain2x2 gain{
-            cam_mul[0] / g_ref, 1.0f, 1.0f, cam_mul[2] / g_ref
-        };
+        isp_gpu::BayerGain2x2 gain{cam_mul[0] / g_ref, 1.0f, 1.0f, cam_mul[2] / g_ref};
         isp_gpu::launch_bayer_gain_cuda(d_raw_cur, width, height, gain, ctx.stream);
     }
+    record_stop(ev.awb, ctx.stream, ev.ok && run_awb);
 
     // 3. Normalize（若 Norm_Target > 0，等價於用 gain = Norm_Target 做縮放）
     float norm_gain_applied = 1.0f;
     bool did_normalize = false;
 
-    if (bool_params["DoNormalize"] && Norm_Target > 0.0f) {
+    const bool run_norm = bool_params["DoNormalize"] && Norm_Target > 0.0f;
+    record_start(ev.normalize, ctx.stream, ev.ok && run_norm);
+    if (run_norm) {
         norm_gain_applied = apply_p50_normalize_cuda(
             d_raw_cur, width, height, Norm_Target, ctx.stream, /*max_val=*/1.0f);
         did_normalize = true;
     }
+    record_stop(ev.normalize, ctx.stream, ev.ok&& run_norm);
 
     
     // 4. TensorRT Denoise（先用安全防呆，引擎接好後輸出寫入 ctx.d_raw_out）
-    //if (bool_params["DoDenoise"]) {
-    //    const bool trt_ready = run_trt_denoise_cuda(
-    //        d_raw_cur, ctx.d_raw_out, width, height, ModelDir, ctx.stream);
-    //    if (trt_ready) {
-    //        d_raw_cur = ctx.d_raw_out;
-    //        // 若你的 TRT 模型訓練/匯出時保留 norm_target 尺度，才需要反縮放；
-    //        // 若模型本身已輸出原始曝光尺度，把下面這行拿掉。
-    //        if (did_normalize) {
-    //            undo_p50_normalize_cuda(d_raw_cur, width, height, norm_gain_applied, ctx.stream);
-    //        }
-    //    }
-    //}
+    bool denoise_used_fallback = false;
+    const bool run_denoise = bool_params["DoDenoise"];
+    record_start(ev.denoise, ctx.stream, ev.ok && run_denoise);
+    if (run_denoise) {
+        const ISP::Denoise_Method method = getParamDenoise();
+        bool denoised_on_gpu = false;
+        const size_t raw_bytes = static_cast<size_t>(width) * static_cast<size_t>(height) * sizeof(float);
+
+        switch (method) {
+#if defined(ENABLE_TENSORRT)
+        case ISP::Denoise_Method::AI_TensorRT: {
+            if (ctx.d_raw_out != nullptr &&
+                run_trt_denoise_cuda(d_raw_cur, ctx.d_raw_out, width, height, modelPath, ctx.stream)) {
+                d_raw_cur = ctx.d_raw_out;
+                denoised_on_gpu = true;
+            }
+            else {
+                std::cerr << "[GPU Denoise] TRT 執行失敗，改走備援" << std::endl;
+            }
+            break;
+        }
+#endif
+        case ISP::Denoise_Method::AI_ONNX: {
+            if (ctx.d_raw_out != nullptr &&
+                run_onnx_denoise_cuda(d_raw_cur, ctx.d_raw_out, width, height, modelPath, ctx.stream)) {
+                d_raw_cur = ctx.d_raw_out;
+                denoised_on_gpu = true;
+            }
+            else {
+                std::cerr << "[GPU Denoise] ONNX GPU 執行失敗，改走備援" << std::endl;
+            }
+            break;
+        }
+        case ISP::Denoise_Method::Default:
+        default: {
+            if (ctx.d_raw_out != nullptr &&
+                run_bilateral_denoise_cuda(d_raw_cur, ctx.d_raw_out, width, height, ctx.stream)) {
+                d_raw_cur = ctx.d_raw_out;
+                denoised_on_gpu = true;
+            }
+            break;
+        }
+        }
+
+        if (!denoised_on_gpu && width > 0 && height > 0) {
+            cv::Mat host_raw(height, width, CV_32F);
+            cudaMemcpyAsync(
+                host_raw.data, d_raw_cur, raw_bytes,
+                cudaMemcpyDeviceToHost, ctx.stream);
+            cudaStreamSynchronize(ctx.stream);
+
+            ISP::ErrCode ec = ISP::ErrCode::Ok;
+            if (method == ISP::Denoise_Method::AI_ONNX) {
+                ec = ISP::aiDenoiseWithModel(host_raw, modelPath.c_str());
+            }
+            else {
+                ec = ISP::Denoise_Bilateral(host_raw);
+            }
+
+            if (ec == ISP::ErrCode::Ok && ctx.d_raw_out != nullptr && host_raw.isContinuous()) {
+                cudaMemcpyAsync(
+                    ctx.d_raw_out, host_raw.data, raw_bytes,
+                    cudaMemcpyHostToDevice, ctx.stream);
+                d_raw_cur = ctx.d_raw_out;
+                denoised_on_gpu = true;
+            }
+        }
+    }
+    record_stop(ev.denoise, ctx.stream, ev.ok && run_denoise);
 
 
 
     // 5. Demosaic（RAW -> BGR，寫入 d_bgr_a）
     float* d_bgr_cur = ctx.d_bgr_a;
-    if (bool_params["DoDemosaic"]) {
+    const bool run_demosaic = bool_params["DoDemosaic"];
+    record_start(ev.demosaic, ctx.stream, ev.ok && run_demosaic);
+    if (run_demosaic) {
         isp_gpu::launch_demosaic_rggb_cuda(d_raw_cur, d_bgr_cur, width, height, ctx.stream);
     }
+    record_stop(ev.demosaic, ctx.stream, ev.ok&& run_demosaic);
 
     // 6. CCM + Gamma（ping-pong 切換，避免原地讀寫打架）
-    const bool do_ccm = bool_params["DoCCM"] && !cam_rgb.empty() && cam_rgb.rows == 3 && cam_rgb.cols == 3;
-    const bool do_gamma = bool_params["DoGamma"];
+    const bool run_ccm = bool_params["DoCCM"] && !cam_rgb.empty() && cam_rgb.rows == 3 && cam_rgb.cols == 3;
+    const bool run_gamma = bool_params["DoGamma"];
     cv::Mat ccm_f32;
     const float* ccm_ptr = nullptr;
-    if (do_ccm) {
+    record_start(ev.demosaic, ctx.stream, ev.ok && run_demosaic);
+    if (run_ccm) {
         cam_rgb.convertTo(ccm_f32, CV_32FC1);
         if (!ccm_f32.isContinuous()) ccm_f32 = ccm_f32.clone();
         ccm_ptr = ccm_f32.ptr<const float>();
     }
-    if (do_ccm || do_gamma) {
+    if (run_ccm || run_gamma) {
         float* d_bgr_next = (d_bgr_cur == ctx.d_bgr_a) ? ctx.d_bgr_b : ctx.d_bgr_a;
         isp_gpu::launch_ccm_gamma_cuda(
             d_bgr_cur, d_bgr_next, width, height,
-            ccm_ptr, do_ccm, 2.2f, do_gamma, ctx.stream);
+            ccm_ptr, run_ccm, 2.2f, run_gamma, ctx.stream);
         d_bgr_cur = d_bgr_next;
     }
+    record_stop(ev.demosaic, ctx.stream, ev.ok && run_demosaic);
 
     // 7. Sharpen + Clamp（再切一次 ping-pong）
-    if (bool_params["DoSharpen"]) {
+    const bool run_sharpen = bool_params["DoSharpen"];
+    record_start(ev.sharpen, ctx.stream, ev.ok && run_sharpen);
+    if (run_demosaic) {
         float* d_bgr_next = (d_bgr_cur == ctx.d_bgr_a) ? ctx.d_bgr_b : ctx.d_bgr_a;
         isp_gpu::launch_sharpen_clamp_cuda(d_bgr_cur, d_bgr_next, width, height, 0.5f, true, ctx.stream);
         d_bgr_cur = d_bgr_next;
     }
+    record_stop(ev.sharpen, ctx.stream, ev.ok&& run_sharpen);
 
     // D2H 改搬 d_bgr_cur（不是寫死 ctx.d_bgr_a）
     if (cudaMemcpyAsync(ctx.h_bgr, d_bgr_cur, ctx.bgr_bytes(),
@@ -257,14 +337,29 @@ ISP::ErrCode ISP::measure_gpu_path(
     if (cudaStreamSynchronize(ctx.stream) != cudaSuccess) {
         return ErrCode::Exception;
     }
-
+    record_start(ev.d2h, ctx.stream, ev.ok);
     if (cudaMemcpyAsync(ctx.h_bgr, ctx.d_bgr_a, ctx.bgr_bytes(),
         cudaMemcpyDeviceToHost, ctx.stream) != cudaSuccess) {
         return ErrCode::Exception;
     }
+    record_stop(ev.d2h, ctx.stream, ev.ok);
+
     if (cudaStreamSynchronize(ctx.stream) != cudaSuccess) {
         return ErrCode::Exception;
     }
+
+    timings.h2d_or_pack = ev.ok ? elapsed_ms(ev.h2d, true) : h2d_cpu_ms;
+    timings.wbl = elapsed_ms(ev.wbl, run_wbl);
+    timings.awb = elapsed_ms(ev.awb, run_awb);
+    timings.normalize = elapsed_ms(ev.normalize, run_norm);
+    timings.denoise = elapsed_ms(ev.denoise, run_denoise);
+    timings.demosaic = elapsed_ms(ev.demosaic, run_demosaic);
+    timings.ccm = elapsed_ms(ev.ccm_gamma, run_ccm || run_gamma);
+    timings.sharpen = elapsed_ms(ev.sharpen, bool_params["DoSharpen"]);
+    timings.d2h_or_convert = elapsed_ms(ev.d2h, true);
+
+    // Host 端把 h_bgr 拷回 bgr32
+    const auto t_bgr0 = clock::now();
 
     if (bgr32.empty() || bgr32.rows != height || bgr32.cols != width || bgr32.type() != CV_32FC3) {
         bgr32.create(height, width, CV_32FC3);
@@ -277,7 +372,29 @@ ISP::ErrCode ISP::measure_gpu_path(
             bgr_row_bytes);
     }
 
+    timings.d2h_or_convert += std::chrono::duration<double, std::milli>(clock::now() - t_bgr0).count();
+    timings.total_ms = std::chrono::duration<double, std::milli>(clock::now() - t_total_start).count();
+
+    if (out_timings)
+    {
+        *out_timings = timings;
+    }
     return ErrCode::Ok;
+}
+
+ISP::ErrCode ISP::measure_gpu_path(
+    cv::Mat& raw32, cv::Mat& bgr32,
+    int height, int width, float black, float white,
+    float Norm_Target, const std::vector<float>& cam_mul,
+    cv::Mat& cam_rgb, const std::string& modelPath, IspStageTimingsMs* out_timings)
+{
+    if (!gpu_ctx_) {
+        gpu_ctx_ = std::make_unique<GpuIspContext>();
+    }
+
+    return measure_gpu_path(
+        raw32, bgr32, height, width, black, white,
+        Norm_Target, cam_mul, cam_rgb, modelPath, out_timings , *gpu_ctx_);
 }
 
 #else // Windows 無 CUDA 或未開 ENABLE_CUDA
@@ -286,11 +403,9 @@ ISP::ErrCode ISP::measure_gpu_path(
     cv::Mat& raw32, cv::Mat& bgr32,
     int height, int width, float black, float white,
     float Norm_Target, const std::vector<float>& cam_mul,
-    cv::Mat& cam_rgb, const std::string& ModelDir,
-    GpuIspContext& ctx)
+    cv::Mat& cam_rgb, const std::string& modelPath, IspStageTimingsMs* out_timings)
 {
-    (void)ctx;
-    return measure(raw32, bgr32, height, width, black, white, Norm_Target, cam_mul, cam_rgb, ModelDir);
+    return measure(raw32, bgr32, height, width, black, white, Norm_Target, cam_mul, cam_rgb, modelPath, out_timings);
 }
 
 #endif

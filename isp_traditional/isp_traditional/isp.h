@@ -7,6 +7,22 @@
 #include <onnxruntime_cxx_api.h>
 #include <memory>
 
+struct GpuIspContext;
+
+struct IspStageTimingsMs {
+    double h2d_or_pack = 0.0;   // GPU: H2D/Host memcpy；CPU: 若有前置搬移/打包
+    double wbl = 0.0;
+    double awb = 0.0;
+    double normalize = 0.0;
+    double denoise = 0.0;
+    double demosaic = 0.0;
+    double ccm = 0.0;
+    double gamma = 0.0;
+    double sharpen = 0.0;
+    double d2h_or_convert = 0.0; // GPU: D2H/Host memcpy；CPU: 後處理/轉型
+    double total_ms = 0.0;
+};
+
 class ISP
 {
 public:
@@ -27,12 +43,10 @@ public:
         Unknown
     };
 
-    struct GpuIspContext;
-
     // Enum 定義
     enum class AWB_Method { Default = 1, GrayWorld = 2, WhitePoint = 3 };
     enum class Denoise_Method { Default = 1, AI_ONNX = 2, AI_TensorRT = 3 };
-
+    
     
     // Constructor
     ISP() {
@@ -162,17 +176,18 @@ public:
 
     ErrCode measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const int width, 
         const float black, const float white, const float Norm_Target, std::vector<float> cam_mul,
-        cv::Mat& ccm, const std::string ModelDir);
+        cv::Mat& ccm, const std::string modelPath, IspStageTimingsMs* out_timings);
 
-    ErrCode measure_gpu_path(cv::Mat& raw32, cv::Mat& bgr32,
+    // 對外 / DLL 呼叫用（不需要外部傳 GpuIspContext）
+    ErrCode measure_gpu_path(
+        cv::Mat& raw32, cv::Mat& bgr32,
         int height, int width, float black, float white,
         float Norm_Target, const std::vector<float>& cam_mul,
-        cv::Mat& cam_rgb, const std::string& ModelDir,
-        GpuIspContext& ctx);
+        cv::Mat& cam_rgb, const std::string& modelPath, IspStageTimingsMs* out_timings);
 
 private:
     int ImgCount = 1;
-    struct GpuIspContext* gpu_ctx_ = nullptr;
+    std::unique_ptr<GpuIspContext> gpu_ctx_;
 
     // ----------------- Bool 參數 -----------------
     std::unordered_map<std::string, bool> bool_params;
@@ -194,6 +209,14 @@ private:
 
     std::string ort_input_name;
     std::string ort_output_name;
+
+    ErrCode measure_gpu_path(cv::Mat& raw32, cv::Mat& bgr32,
+        int height, int width, float black, float white,
+        float Norm_Target, const std::vector<float>& cam_mul,
+        cv::Mat& cam_rgb, const std::string& ModelDir,
+        IspStageTimingsMs* out_timings, GpuIspContext& ctx);
+
+    
 
 #if defined(ENABLE_TENSORRT)
     struct TrtDenoiseImpl;

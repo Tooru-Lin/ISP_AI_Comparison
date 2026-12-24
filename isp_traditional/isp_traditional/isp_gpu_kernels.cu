@@ -1,8 +1,9 @@
-#include "isp_gpu_kernels.h"
+#include "isp_gpu_kernels.cuh"
 #include <cmath>
-#include <math_functions.h>
 #include <cstddef>
 #include <device_launch_parameters.h>
+#include <algorithm>
+#include <cstdint>
 
 namespace isp_gpu {
     namespace {
@@ -176,6 +177,91 @@ namespace isp_gpu {
             }
         }
 
+        __global__ void pack_bayer_rggb_to_nchw_gamma_kernel(
+            const float* __restrict__ d_raw,
+            float* __restrict__ d_nchw,
+            int width, int height, float gamma)
+        {
+            int x2 = blockIdx.x * blockDim.x + threadIdx.x;
+            int y2 = blockIdx.y * blockDim.y + threadIdx.y;
+            int w2 = width / 2;
+            int h2 = height / 2;
+            if (x2 >= w2 || y2 >= h2) return;
+
+            int x = x2 * 2;
+            int y = y2 * 2;
+            int plane = w2 * h2;
+
+            float v00 = fmaxf(d_raw[y * width + x], 0.0f);
+            float v01 = fmaxf(d_raw[y * width + (x + 1)], 0.0f);
+            float v10 = fmaxf(d_raw[(y + 1) * width + x], 0.0f);
+            float v11 = fmaxf(d_raw[(y + 1) * width + (x + 1)], 0.0f);
+
+            if (gamma != 1.0f) {
+                v00 = powf(v00, gamma);
+                v01 = powf(v01, gamma);
+                v10 = powf(v10, gamma);
+                v11 = powf(v11, gamma);
+            }
+
+            int idx2 = y2 * w2 + x2;
+            d_nchw[0 * plane + idx2] = v00;
+            d_nchw[1 * plane + idx2] = v01;
+            d_nchw[2 * plane + idx2] = v10;
+            d_nchw[3 * plane + idx2] = v11;
+        }
+
+        __global__ void unpack_nchw_to_bayer_rggb_gamma_kernel(
+            const float* __restrict__ d_nchw,
+            float* __restrict__ d_raw,
+            int width, int height, float inv_gamma)
+        {
+            int x2 = blockIdx.x * blockDim.x + threadIdx.x;
+            int y2 = blockIdx.y * blockDim.y + threadIdx.y;
+            int w2 = width / 2;
+            int h2 = height / 2;
+            if (x2 >= w2 || y2 >= h2) return;
+
+            int x = x2 * 2;
+            int y = y2 * 2;
+            int plane = w2 * h2;
+            int idx2 = y2 * w2 + x2;
+
+            float v00 = fmaxf(d_nchw[0 * plane + idx2], 0.0f);
+            float v01 = fmaxf(d_nchw[1 * plane + idx2], 0.0f);
+            float v10 = fmaxf(d_nchw[2 * plane + idx2], 0.0f);
+            float v11 = fmaxf(d_nchw[3 * plane + idx2], 0.0f);
+
+            if (inv_gamma != 1.0f) {
+                v00 = powf(v00, inv_gamma);
+                v01 = powf(v01, inv_gamma);
+                v10 = powf(v10, inv_gamma);
+                v11 = powf(v11, inv_gamma);
+            }
+
+            d_raw[y * width + x] = v00;
+            d_raw[y * width + (x + 1)] = v01;
+            d_raw[(y + 1) * width + x] = v10;
+            d_raw[(y + 1) * width + (x + 1)] = v11;
+        }
+
+        __global__ void undo_p50_normalize_kernel(
+            float* __restrict__ d_raw,
+            size_t num_pixels,
+            float inv_gain)
+        {
+            const size_t idx = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+            const size_t stride = static_cast<size_t>(blockDim.x) * gridDim.x;
+
+            for (size_t i = idx; i < num_pixels; i += stride) {
+                d_raw[i] *= inv_gain;
+            }
+        }
+
+        inline bool is_valid_positive_gain(float v) {
+            // 同時擋掉 <= 0、NaN、以及過大/Inf（NaN 做比較會是 false，因此會被擋掉）
+            return (v > 1e-8f) && (v < 1e30f);
+        }
     } // namespace
 
     void launch_wbl_cuda(float* d_raw, int width, int height,
@@ -193,7 +279,7 @@ namespace isp_gpu {
         const BayerGain2x2& gain, cudaStream_t stream) {
         dim3 block(16, 16);
         dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
-        bayer_gain_kernel << <grid, block, 0, stream >> > (d_raw, width, height, gain);
+        bayer_gain_kernel <<<grid, block, 0, stream >>> (d_raw, width, height, gain);
     }
 
     void launch_demosaic_rggb_cuda(const float* d_raw, float* d_bgr,
@@ -265,6 +351,49 @@ namespace isp_gpu {
         return cudaStreamSynchronize(stream) == cudaSuccess;
     }
 
-    
+    void launch_pack_bayer_rggb_to_nchw_gamma_cuda(
+        const float* d_raw, float* d_nchw, int width, int height, float gamma, cudaStream_t stream)
+    {
+        int w2 = width / 2;
+        int h2 = height / 2;
+        dim3 block(16, 16);
+        dim3 grid((w2 + block.x - 1) / block.x, (h2 + block.y - 1) / block.y);
+        pack_bayer_rggb_to_nchw_gamma_kernel <<<grid, block, 0, stream >>> (
+            d_raw, d_nchw, width, height, gamma);
+    }
 
+    void launch_unpack_nchw_to_bayer_rggb_gamma_cuda(
+        const float* d_nchw, float* d_raw, int width, int height, float inv_gamma, cudaStream_t stream)
+    {
+        int w2 = width / 2;
+        int h2 = height / 2;
+        dim3 block(16, 16);
+        dim3 grid((w2 + block.x - 1) / block.x, (h2 + block.y - 1) / block.y);
+        unpack_nchw_to_bayer_rggb_gamma_kernel <<<grid, block, 0, stream >>> (
+            d_nchw, d_raw, width, height, inv_gamma);
+    }
+
+    void undo_p50_normalize_cuda(
+        float* d_raw,
+        int width,
+        int height,
+        float norm_gain_applied,
+        cudaStream_t stream)
+    {
+        if (!d_raw || width <= 0 || height <= 0) return;
+        if (!is_valid_positive_gain(norm_gain_applied)) return;
+
+        const size_t num_pixels = static_cast<size_t>(width) * static_cast<size_t>(height);
+        const float inv_gain = 1.0f / norm_gain_applied;
+
+        constexpr int kBlockSize = 256;
+        size_t needed_blocks = (num_pixels + kBlockSize - 1) / kBlockSize;
+        if (needed_blocks == 0) return;
+
+        constexpr size_t kMaxGrid = 1024;
+        const int grid_size = static_cast<int>(needed_blocks < kMaxGrid ? needed_blocks : kMaxGrid);
+
+        undo_p50_normalize_kernel << <grid_size, kBlockSize, 0, stream >>> (
+            d_raw, num_pixels, inv_gain);
+    }
 } // namespace isp_gpu

@@ -12,6 +12,7 @@ ISP_AI_Comparison
 ## 🗂 版本更新紀錄
 | 版號 | 更新內容 | 日期 |
 |:--------|:------------|------:|
+| v0.0.33.1224 | 1. Successfully run entire cuda_isp and estimate computing time in traditional_isp module<br> | 2026/12/24 |
 | v0.0.32.1223 | 1. Add gpu_isp functions in isp_traditional(except Denoise)<br> | 2026/12/23 |
 | v0.0.31.1222 | 1. Successfully Run TensorRT<br> | 2026/12/22 |
 | v0.0.30.1222 | 1. Add applying TensorRT functions<br> | 2026/12/22 |
