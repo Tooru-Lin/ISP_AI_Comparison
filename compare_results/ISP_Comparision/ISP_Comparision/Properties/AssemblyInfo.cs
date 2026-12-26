@@ -29,5 +29,5 @@ using System.Runtime.InteropServices;
 //      組建編號
 //      修訂編號
 //
-[assembly: AssemblyVersion("0.0.33.1224")]
-[assembly: AssemblyFileVersion("0.0.33.1224")]
+[assembly: AssemblyVersion("0.0.34.1226")]
+[assembly: AssemblyFileVersion("0.0.34.1226")]

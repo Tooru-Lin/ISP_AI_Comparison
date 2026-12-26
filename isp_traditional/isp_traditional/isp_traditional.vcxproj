@@ -40,7 +40,7 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
-    <ConfigurationType>Application</ConfigurationType>
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
     <PlatformToolset>v143</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
@@ -164,6 +164,7 @@
     <ClInclude Include="isp_gpu_kernels.cuh" />
     <ClInclude Include="isp_gpu_denoise.h" />
     <ClInclude Include="isp_gpu_onnx.h" />
+    <ClInclude Include="isp_types.h" />
   </ItemGroup>
   <ItemGroup>
     <CudaCompile Include="isp_gpu_kernels.cu">

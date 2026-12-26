@@ -149,7 +149,7 @@ int main() {
     cv::Mat raw32;
 
     //// 使用 ErrCode 回傳
-    ISP::ErrCode ec = isp.loadRawWithLibRaw(path,
+    ISP_ErrCode ec = isp.loadRawWithLibRaw(path,
         width,
         height,
         black,                      // 輸出黑階
@@ -158,7 +158,7 @@ int main() {
         cam_rgb,                    // 輸出 3x3 相機 RGB→相機 RGB 矩陣
         raw32);
 
-    if (ec != ISP::ErrCode::Ok || raw32.empty()) {
+    if (ec != ISP_ErrCode::OK || raw32.empty()) {
         std::cerr << "Failed to load raw file. ErrCode=" << static_cast<int>(ec) << std::endl;
         return -1;
     }
@@ -176,29 +176,29 @@ int main() {
     
 
     // 1. 設定各階段開關（依需求調整 true / false）
-    if (isp.setParamBool("DoWhiteBlackLevel", true) != ISP::ErrCode::Ok ||
-        isp.setParamBool("DoAWB", true) != ISP::ErrCode::Ok ||
-        isp.setParamBool("DoDenoise", true) != ISP::ErrCode::Ok ||
-        isp.setParamBool("DoNormalize", true) != ISP::ErrCode::Ok ||
-        isp.setParamBool("DoDemosaic", true) != ISP::ErrCode::Ok ||
-        isp.setParamBool("DoCCM", true) != ISP::ErrCode::Ok ||
-        isp.setParamBool("DoGamma", true) != ISP::ErrCode::Ok ||
-        isp.setParamBool("DoSharpen", true) != ISP::ErrCode::Ok) {
+    if (isp.setParamBool(ISP_BoolParamKey::DO_WBL, true) != ISP_ErrCode::OK ||
+        isp.setParamBool(ISP_BoolParamKey::DO_AWB, true) != ISP_ErrCode::OK ||
+        isp.setParamBool(ISP_BoolParamKey::DO_DENOISE, true) != ISP_ErrCode::OK ||
+        isp.setParamBool(ISP_BoolParamKey::DO_NORMALIZE, true) != ISP_ErrCode::OK ||
+        isp.setParamBool(ISP_BoolParamKey::DO_DEMOSAIC, true) != ISP_ErrCode::OK ||
+        isp.setParamBool(ISP_BoolParamKey::DO_CCM, true) != ISP_ErrCode::OK ||
+        isp.setParamBool(ISP_BoolParamKey::DO_GAMMA, true) != ISP_ErrCode::OK ||
+        isp.setParamBool(ISP_BoolParamKey::DO_SHARPEN, true) != ISP_ErrCode::OK) {
         std::cerr << "Failed to configure ISP bool parameters." << std::endl;
         return -1;
     }
 
     // 2. 設定 AWB 與 Denoise 方法
-    if (isp.setParamAWB(ISP::AWB_Method::Default) != ISP::ErrCode::Ok ||
-        isp.setParamDenoise(ISP::Denoise_Method::AI_ONNX) != ISP::ErrCode::Ok) {
+    if (isp.setParamAWB(ISP_AWB_Method::AWB_Default) != ISP_ErrCode::OK ||
+        isp.setParamDenoise(ISP_Denoise_Method::AI_ONNX) != ISP_ErrCode::OK) {
         std::cerr << "Failed to configure ISP method parameters." << std::endl;
         return -1;
     }
 
     cv::Mat bgr32;
-    IspStageTimingsMs out_timings;
+    ISP_StageTimingsMs out_timings;
     //ec = isp.measure(raw32, bgr32, height, width, black, white, 0.18, cam_mul, cam_rgb, modelPath);
-    ISP::ErrCode err = isp.measure_gpu_path(
+    ISP_ErrCode err = isp.measure_gpu_path(
         raw32,
         bgr32,
         height,
@@ -223,20 +223,20 @@ int main() {
     //ISP isp; // stack 上創建，呼叫建構子
 
     //// 1. 設定各階段開關（依需求調整 true / false）
-    //if (isp.setParamBool("DoWhiteBlackLevel", true) != ISP::ErrCode::Ok ||
-    //    isp.setParamBool("DoAWB", true) != ISP::ErrCode::Ok ||
-    //    isp.setParamBool("DoDenoise", true) != ISP::ErrCode::Ok ||
-    //    isp.setParamBool("DoDemosaic", true) != ISP::ErrCode::Ok ||
-    //    isp.setParamBool("DoCCM", true) != ISP::ErrCode::Ok ||
-    //    isp.setParamBool("DoGamma", true) != ISP::ErrCode::Ok ||
-    //    isp.setParamBool("DoSharpen", true) != ISP::ErrCode::Ok) {
+    //if (isp.setParamBool("DoWhiteBlackLevel", true) != ISP_ErrCode::OK ||
+    //    isp.setParamBool("DoAWB", true) != ISP_ErrCode::OK ||
+    //    isp.setParamBool("DoDenoise", true) != ISP_ErrCode::OK ||
+    //    isp.setParamBool("DoDemosaic", true) != ISP_ErrCode::OK ||
+    //    isp.setParamBool("DoCCM", true) != ISP_ErrCode::OK ||
+    //    isp.setParamBool("DoGamma", true) != ISP_ErrCode::OK ||
+    //    isp.setParamBool("DoSharpen", true) != ISP_ErrCode::OK) {
     //    std::cerr << "Failed to configure ISP bool parameters." << std::endl;
     //    return -1;
     //}
 
     //// 2. 設定 AWB 與 Denoise 方法
-    //if (isp.setParamAWB(ISP::AWB_Method::Default) != ISP::ErrCode::Ok ||
-    //    isp.setParamDenoise(ISP::Denoise_Method::AI) != ISP::ErrCode::Ok) {
+    //if (isp.setParamAWB(ISP_AWB_Method::AWB_Default) != ISP_ErrCode::OK ||
+    //    isp.setParamDenoise(ISP_Denoise_Method::AI) != ISP_ErrCode::OK) {
     //    std::cerr << "Failed to configure ISP method parameters." << std::endl;
     //    return -1;
     //}
@@ -263,7 +263,7 @@ int main() {
 
     //// 若 ISP::measure 為非 static 成員函式，改為建立 ISP isp; 並呼叫 isp.measure(...)
     //auto t0 = std::chrono::steady_clock::now();
-    //ISP::ErrCode ec = isp.measure(
+    //ISP_ErrCode ec = isp.measure(
     //    raw32, bgr32, height, width,
     //    black, white, cam_mul, cam_rgb, modelPath
     //);
@@ -298,7 +298,7 @@ int main() {
 //    {
 //        // 白電平校正
 //        ec = isp.blackAndWhiteLevelCorrection(raw32, black, white);
-//        if (ec != ISP::ErrCode::Ok) {
+//        if (ec != ISP_ErrCode::OK) {
 //            std::cerr << "blackAndWhiteLevelCorrection failed with ErrCode=" << static_cast<int>(ec) << std::endl;
 //        }
 //
@@ -318,7 +318,7 @@ int main() {
 //
 //        switch (isp.getParamAWB())
 //        {
-//            case ISP::AWB_Method::Default:
+//            case ISP_AWB_Method::AWB_Default:
 //            {
 //                float g_ref = (cam_mul[1] > 0.0f) ? cam_mul[1] : 1.0f;
 //
@@ -328,20 +328,20 @@ int main() {
 //                gain_B = cam_mul[2] / g_ref; // B Gain
 //
 //                ec = isp.applyAWBGain(raw32, height, width, gain_R, gain_G, gain_B);
-//                if (ec != ISP::ErrCode::Ok) {
+//                if (ec != ISP_ErrCode::OK) {
 //                    std::cerr << "applyAWBGain failed with ErrCode=" << static_cast<int>(ec) << std::endl;
 //                }
 //
 //                isp.showPreview(raw32, "AWB (Default)", scale);
 //            }
 //            break;
-//            case ISP::AWB_Method::GrayWorld:
+//            case ISP_AWB_Method::GrayWorld:
 //            {
 //                ec = isp.calAWBGain_GrayWorld(raw32, gain_R, gain_G, gain_B);
-//                if (ec == ISP::ErrCode::Ok) {
+//                if (ec == ISP_ErrCode::OK) {
 //                    // 套用 RBG Gain 
 //                    ec = isp.applyAWBGain(raw32, height, width, gain_R, gain_G, gain_B);
-//                    if (ec == ISP::ErrCode::Ok) {
+//                    if (ec == ISP_ErrCode::OK) {
 //                        //isp.showPreview(raw32, "AWB (Gray World)", scale);
 //                    }
 //                    else {
@@ -354,13 +354,13 @@ int main() {
 //            }
 //            break;
 //
-//            case ISP::AWB_Method::WhitePoint:
+//            case ISP_AWB_Method::WhitePoint:
 //            {
 //                ec = isp.calAWBGain_WhitePatch(raw32, gain_R, gain_G, gain_B);
-//                if (ec == ISP::ErrCode::Ok) {
+//                if (ec == ISP_ErrCode::OK) {
 //                    // 套用 RBG Gain 
 //                    ec = isp.applyAWBGain(raw32, height, width, gain_R, gain_G, gain_B);
-//                    if (ec == ISP::ErrCode::Ok) {
+//                    if (ec == ISP_ErrCode::OK) {
 //                        //isp.showPreview(raw32, "AWB (White Patch)", scale);
 //                    }
 //                    else {
@@ -380,23 +380,23 @@ int main() {
 //
 //    //......................................................................................................//
 //    ec = isp.normalizeExposureByP50_RGGB(raw32, 0.18);
-//    if (ec != ISP::ErrCode::Ok) {
+//    if (ec != ISP_ErrCode::OK) {
 //        std::cerr << "calExposureGainByP50_RGGB failed with ErrCode=" << static_cast<int>(ec) << std::endl;
 //    }
 //    isp.showPreview(raw32, "Normalize P50", scale);
 //    //......................................................................................................//
 //
 //
-//    if (isp.getParamBool("DoDenoise") && isp.getParamDenoise() == ISP::Denoise_Method::Default)
+//    if (isp.getParamBool("DoDenoise") && isp.getParamDenoise() == ISP_Denoise_Method::Denoise_Default)
 //    {
 //        ec = isp.Denoise_Bilateral(raw32);
-//        if (ec != ISP::ErrCode::Ok) {
+//        if (ec != ISP_ErrCode::OK) {
 //            std::cerr << "Denoise failed with ErrCode=" << static_cast<int>(ec) << std::endl;
 //            return -1;
 //        }
 //        //isp.showPreview(raw32, "Denoise", scale);
 //    }
-//    else if (isp.getParamBool("DoDenoise") && isp.getParamDenoise() == ISP::Denoise_Method::AI)
+//    else if (isp.getParamBool("DoDenoise") && isp.getParamDenoise() == ISP_Denoise_Method::AI)
 //    {
 //        // 使用標準 C++ 字串拼接，並檢查檔案是否存在
 //        std::string modelPath = "./model_raw.onnx";
@@ -408,7 +408,7 @@ int main() {
 //        mf.close();
 //
 //        ec = isp.aiDenoiseWithModel(raw32, modelPath.c_str());
-//        if (ec != ISP::ErrCode::Ok) {
+//        if (ec != ISP_ErrCode::OK) {
 //            std::cerr << "Denoise failed with ErrCode=" << static_cast<int>(ec) << std::endl;
 //            return -1;
 //        }
@@ -424,7 +424,7 @@ int main() {
 //    if (isp.getParamBool("DoDemosaic"))
 //    {
 //        ec = isp.demosaic(raw32, bgr32);
-//        if (ec != ISP::ErrCode::Ok) {
+//        if (ec != ISP_ErrCode::OK) {
 //            std::cerr << "Demosaic failed with ErrCode=" << static_cast<int>(ec) << std::endl;
 //            return -1;
 //        }
@@ -442,7 +442,7 @@ int main() {
 //
 //        cv::Mat bgr32_cc;
 //        ec = isp.colorCorrection(bgr32, cam_rgb);
-//        if (ec == ISP::ErrCode::Ok) {
+//        if (ec == ISP_ErrCode::OK) {
 //            isp.showPreview(bgr32, "Color Correction", scale);
 //        }
 //        else {
@@ -455,7 +455,7 @@ int main() {
 //    // 曝光正規化(P50)
 //
 //    //isp.normalizeExposureByP50(bgr32, 0.5);
-//    //if (ec != ISP::ErrCode::Ok) {
+//    //if (ec != ISP_ErrCode::OK) {
 //    //    std::cerr << "normalizeExposureByP50 failed with ErrCode=" << static_cast<int>(ec) << std::endl;
 //    //}
 //    //cv::threshold(bgr32, bgr32, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
@@ -470,7 +470,7 @@ int main() {
 //    if (isp.getParamBool("DoGamma"))
 //    {
 //        ec = isp.gammaCorrection(bgr32, 2.2f);
-//        if (ec != ISP::ErrCode::Ok) {
+//        if (ec != ISP_ErrCode::OK) {
 //            std::cerr << "gammaCorrection failed with ErrCode=" << static_cast<int>(ec) << std::endl;
 //        }
 //
@@ -486,7 +486,7 @@ int main() {
 //    if (isp.getParamBool("DoSharpen"))
 //    {
 //        ec = isp.sharpening(bgr32, 0.5);
-//        if (ec != ISP::ErrCode::Ok) {
+//        if (ec != ISP_ErrCode::OK) {
 //            std::cerr << "sharpening failed with ErrCode=" << static_cast<int>(ec) << std::endl;
 //        }
 //

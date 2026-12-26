@@ -1,4 +1,5 @@
 #pragma once
+#include "isp_types.h"
 
 #ifdef _WIN32
 #ifdef ISP_DLL_EXPORT
@@ -13,39 +14,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-    // ========================================
-    // ���~�X�w�q (ErrCode �ର int)
-    // ========================================
-    typedef enum {
-        ISP_OK = 0,
-        ISP_FileOpenFailed = 1,
-        ISP_UnpackFailed = 2,
-        ISP_EmptyImage = 3,
-        ISP_InvalidInput = 4,
-        ISP_DemosaicFailed = 5,
-        ISP_ColorCorrectionFailed = 6,
-        ISP_ToneMappingFailed = 7,
-        ISP_SharpeningFailed = 8,
-        ISP_PreviewFailed = 9,
-        ISP_Exception = 10,
-        ISP_Unknown = 11
-    } ISP_ErrCode;
-
-    // AWB ��k�T�|
-    typedef enum ISP_AWB_Method {
-        ISP_AWB_Default = 1,
-        ISP_AWB_GrayWorld = 2,
-        ISP_AWB_WhitePoint = 3
-    } ISP_AWB_Method;
-
-    typedef enum ISP_Denoise_Method {
-        ISP_Denoise_Default = 1,
-        ISP_Denoise_AI = 2
-#if defined(ENABLE_TENSORRT)
-        , ISP_Denoise_AI_TensorRT = 3
-#endif
-    } ISP_Denoise_Method;
 
     // ========================================
     // ISP �v���B�z�W�U�嵲�c��
@@ -67,19 +35,6 @@ extern "C" {
         int step;  // ��B�� (bytes)
     } ISP_Mat;
 
-    typedef struct ISP_StageTimingsMs {
-        double h2d_or_pack;
-        double wbl;
-        double awb;
-        double normalize;
-        double denoise;
-        double demosaic;
-        double ccm;
-        double gamma;
-        double sharpen;
-        double d2h_or_convert;
-        double total_ms;
-    } ISP_StageTimingsMs;
 
     extern "C" ISP_API void FreeISPMat(ISP_Mat* mat) {
         if (!mat) return;
@@ -108,13 +63,13 @@ extern "C" {
     // ========================================
 
     /* �]�w Bool �Ѽơ]�Ҧp "DoAWB", "DoDenoise", "DoCCM" ���^ */
-    ISP_ErrCode ISP_SetParamBool(ISP_Context* ctx, const char* key, bool value);
+    ISP_API ISP_ErrCode ISP_SetParamBool(ISP_Context* ctx, ISP_BoolParamKey key, bool value);
 
     /* �]�w AWB ��k */
-    ISP_ErrCode ISP_SetParamAWB(ISP_Context* ctx, ISP_AWB_Method method);
+    ISP_API ISP_ErrCode ISP_SetParamAWB(ISP_Context* ctx, ISP_AWB_Method method);
 
     /* �]�w Denoise ��k */
-    ISP_ErrCode ISP_SetParamDenoise(ISP_Context* ctx, ISP_Denoise_Method method);
+    ISP_API ISP_ErrCode ISP_SetParamDenoise(ISP_Context* ctx, ISP_Denoise_Method method);
     // ========================================
     // �v���B�z���
     // ========================================

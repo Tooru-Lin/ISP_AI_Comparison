@@ -23,6 +23,36 @@ namespace ISP_CSharp
         Unknown = 11
     }
 
+    public struct IspStageTimingsMs
+    {
+        public double H2dOrPack;
+        public double Wbl;
+        public double Awb;
+        public double Normalize;
+        public double Denoise;
+        public double Demosaic;
+        public double Ccm;
+        public double Gamma;
+        public double Sharpen;
+        public double D2hOrConvert;
+        public double TotalMs;
+    }
+
+    // ========================================
+    // ISP 方法枚舉
+    // ========================================
+    public enum ISP_BoolParamKey : int
+    {
+        ISP_BOOL_DO_WBL = 0,
+        ISP_BOOL_DO_AWB = 1,
+        ISP_BOOL_DO_NORMALIZE = 2,
+        ISP_BOOL_DO_DENOISE = 3,
+        ISP_BOOL_DO_DEMOSAIC = 4,
+        ISP_BOOL_DO_CCM = 5,
+        ISP_BOOL_DO_GAMMA = 6,
+        ISP_BOOL_DO_SHARPEN = 7
+    }
+
     // ========================================
     // AWB 方法枚舉
     // ========================================
@@ -36,10 +66,11 @@ namespace ISP_CSharp
     // ========================================
     // Demosaic 方法枚舉
     // ========================================
-    public enum ISP_Demosaic_Method
+    public enum Denoise_Method
     {
-        CCM = 1,
-        AI = 2
+        Default = 1,
+        AI_ONNX = 2, 
+        AI_TensorRT = 3
     }
 
     // ========================================
@@ -86,27 +117,27 @@ namespace ISP_CSharp
         // 參數操作函數
         // ========================================
 
-        //// 設定布爾參數
-        //[DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        //public static extern ISP_ErrCode ISP_SetParamBool(IntPtr ctx, string key, int value);
+        // 設定布爾參數
+        [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        public static extern ISP_ErrCode ISP_SetParamBool(IntPtr ctx, ISP_BoolParamKey key, bool value);
 
-        //// 取得布爾參數
+        // 取得布爾參數
         //[DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         //public static extern int ISP_GetParamBool(IntPtr ctx, string key);
 
-        //// 設定 AWB 方法
-        //[DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
-        //public static extern ISP_ErrCode ISP_SetParamAWB(IntPtr ctx, ISP_AWB_Method method);
+        // 設定 AWB 方法
+        [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern ISP_ErrCode ISP_SetParamAWB(IntPtr ctx, ISP_AWB_Method method);
 
         //// 取得 AWB 方法
         //[DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
         //public static extern ISP_AWB_Method ISP_GetParamAWB(IntPtr ctx);
 
-        //// 設定 Demosaic 方法
-        //[DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
-        //public static extern ISP_ErrCode ISP_SetParamDemosaic(IntPtr ctx, ISP_Demosaic_Method method);
+        // 設定 Demosaic 方法
+        [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
+        public static extern ISP_ErrCode ISP_SetParamDenoise(IntPtr ctx, Denoise_Method method);
 
-        //// 取得 Demosaic 方法
+        // 取得 Demosaic 方法
         //[DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
         //public static extern ISP_Demosaic_Method ISP_GetParamDemosaic(IntPtr ctx);
 
@@ -258,6 +289,37 @@ namespace ISP_CSharp
             double scale,
             int auto_contrast);
 
+        [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        public static extern ISP_ErrCode ISP_Measure(
+            IntPtr ctx,
+            ref ISP_Mat raw,
+            ref ISP_Mat out_bgr32,
+            int width,
+            int height,
+            int black,
+            int white,
+            float Norm_Target,
+            float[] cam_mul,
+            ISP_Mat ccm,
+            string modelPath,
+            out IspStageTimingsMs timings);
+
+
+        [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        public static extern ISP_ErrCode ISP_Measure_GPU(
+            IntPtr ctx,
+            ref ISP_Mat raw,
+            ref ISP_Mat out_bgr32,
+            int width,
+            int height,
+            int black,
+            int white,
+            float Norm_Target,
+            float[] cam_mul,
+            ISP_Mat ccm,
+            string modelPath,
+            out IspStageTimingsMs timings);
+
         // ========================================
         // Mat 管理函數
         // ========================================
@@ -285,6 +347,9 @@ namespace ISP_CSharp
 
         [DllImport(DLL_NAME, CallingConvention = CallingConvention.Cdecl)]
         public static extern void FreeISPMat(ref ISP_Mat mat);
+
+
+
     }
 
     // ========================================
@@ -540,6 +605,100 @@ namespace ISP_CSharp
                 gainB);
         }
 
+
+        public ISP_ErrCode ISP_Measure(
+            ref ISP_Mat raw,
+            ref ISP_Mat out_bgr32,
+            int width,
+            int height,
+            int black,
+            int white,
+            float Norm_Target,
+            float[] cam_mul,
+            ISP_Mat ccm,
+            string modelPath,
+            out IspStageTimingsMs timings
+        )
+        {
+            return ISP_NativeMethods.ISP_Measure(
+                ctx,
+                ref raw,
+                ref out_bgr32,
+                width,
+                height,
+                black,
+                white,
+                Norm_Target,
+                cam_mul,
+                ccm,
+                modelPath,
+                out timings
+                );
+        }
+
+        public ISP_ErrCode ISP_Measure_GPU(
+            ref ISP_Mat raw,
+            ref ISP_Mat out_bgr32,
+            int width,
+            int height,
+            int black,
+            int white,
+            float Norm_Target,
+            float[] cam_mul,
+            ISP_Mat ccm,
+            string modelPath,
+            out IspStageTimingsMs timings
+        )
+        {
+            return ISP_NativeMethods.ISP_Measure_GPU(
+                ctx,
+                ref raw,
+                ref out_bgr32,
+                width,
+                height,
+                black,
+                white,
+                Norm_Target,
+                cam_mul,
+                ccm,
+                modelPath,
+                out timings
+                );
+        }
+
+        public ISP_ErrCode ISP_SetParamBool(
+            ISP_BoolParamKey key,
+            bool value
+        )
+        {
+            return ISP_NativeMethods.ISP_SetParamBool(
+                ctx,
+                key,
+                value
+                );
+        }
+
+        public ISP_ErrCode ISP_SetParamAWB(
+            ISP_AWB_Method method
+        )
+        {
+            return ISP_NativeMethods.ISP_SetParamAWB(
+                ctx,
+                method
+                );
+        }
+
+        public ISP_ErrCode ISP_SetParamDenoise(
+            Denoise_Method method
+        )
+        {
+            return ISP_NativeMethods.ISP_SetParamDenoise(
+                ctx,
+                method
+                );
+        }
+
+
         /// <summary>
         /// 使用 P50 目標值進行曝光正規化
         /// </summary>
@@ -593,50 +752,4 @@ namespace ISP_CSharp
         }
     }
     
-    // ========================================
-    // Mat 管理輔助類別
-    // ========================================
-    public static class ISP_MatHelper
-    {
-        // OpenCV 型別常數
-        public const int CV_8U = 0;
-        public const int CV_32F = 5;
-        public const int CV_16U = 2;
-
-        /// <summary>
-        /// 從 IntPtr 讀取浮點數據
-        /// </summary>
-        public static float[] ReadFloatData(IntPtr data, int count)
-        {
-            float[] result = new float[count];
-            Marshal.Copy(data, result, 0, count);
-            return result;
-        }
-
-        /// <summary>
-        /// 從 ISP_Mat 讀取資料為 byte 陣列
-        /// </summary>
-        public static byte[] GetMatData(ISP_Mat mat)
-        {
-            if (mat.data == IntPtr.Zero)
-                return null;
-
-            byte[] data = new byte[mat.step * mat.rows];
-            Marshal.Copy(mat.data, data, 0, data.Length);
-            return data;
-        }
-
-        /// <summary>
-        /// 計算資料型別的每像素字節數
-        /// </summary>
-        public static int GetBytesPerPixel(int type)
-        {
-            // type 的低 3 bits 表示深度，bits 3-7 表示通道數
-            int depth = type & 0x07;
-            int channels = (type >> 3) + 1;
-
-            int bytesPerElement = 1 << depth;  // 2^depth
-            return bytesPerElement * channels;
-        }
-    }
 }

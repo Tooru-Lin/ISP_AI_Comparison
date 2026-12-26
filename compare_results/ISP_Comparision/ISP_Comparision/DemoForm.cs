@@ -48,10 +48,6 @@ namespace ISP_Comparison
             SetAutoVersionTitle("ISP Comparison");
         }
 
-        // 遞迴檢查所有子控制項，若為 ComboBox 則依 Items 數量處理：
-        // - Items.Count == 0 : 新增 "None"，SelectedIndex = 0，Enabled = false
-        // - Items.Count == 1 : 保留該項，SelectedIndex = 0，Enabled = false
-        // - Items.Count >= 2 : Enabled = true，SelectedIndex = 0
         private void DisableSingleItemComboBoxes()
         {
             DisableSingleItemComboBoxes(this);
@@ -204,7 +200,8 @@ namespace ISP_Comparison
                 var inputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
                 {
                     { "ImagePath", originalImagePath },
-                    { "Target_P50", (float)nud_P50.Value }
+                    { "Target_P50", (float)nud_P50.Value },
+                    { "UseCUDA", (bool)ckb_UseCUDA.Checked }
                 };
 
                 if (mController1 == null) mController1 = new Controller();
@@ -212,14 +209,14 @@ namespace ISP_Comparison
                 mController1.Measure(inputs, out outputs);
 
                 // 取回 Output_Color / Output_Grey (channel)
-                
+
                 if (outputs != null && outputs.Count != 0)
                 {
                     if (outputs.TryGetValue("Output_Color", out var oc) && oc is ISP_Mat ocmat) outputColor = ocmat;
                     if (outputs.TryGetValue("Output_Grey", out var ch) && ch is ISP_Mat chmat) outputGrey = chmat;
 
                     // 若有 timings 則顯示（非同步安全：timings 是呼叫端 snapshot）
-                    if (outputs.TryGetValue("Timings", out var t) && t is Dictionary<string, TimeSpan> timings)
+                    if (outputs.TryGetValue("Timings", out var t) && t is IspStageTimingsMs timings)
                         UpdateTimingLabels(timings, 1);
                 }
 
@@ -252,7 +249,8 @@ namespace ISP_Comparison
                 var inputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
                 {
                     { "ImagePath", originalImagePath },
-                    { "Target_P50", (float)nud_P50.Value }
+                    { "Target_P50", (float)nud_P50.Value },
+                    { "UseCUDA", (bool)ckb_UseCUDA.Checked }
                 };
 
                 if (mController2 == null) mController2 = new Controller();
@@ -266,7 +264,7 @@ namespace ISP_Comparison
                     if (outputs.TryGetValue("Output_Color", out var oc) && oc is ISP_Mat ocmat) outputColor = ocmat;
                     if (outputs.TryGetValue("Output_Grey", out var ch) && ch is ISP_Mat chmat) outputGrey = chmat;
 
-                    if (outputs.TryGetValue("Timings", out var t) && t is Dictionary<string, TimeSpan> timings)
+                    if (outputs.TryGetValue("Timings", out var t) && t is IspStageTimingsMs timings)
                         UpdateTimingLabels(timings, 2);
                 }
 
@@ -765,36 +763,30 @@ namespace ISP_Comparison
         }
 
         // 在檔案中新增 Helper：將 Controller 的 LastModuleTimings 顯示到 UI
-        private void UpdateTimingLabels(Dictionary<string, TimeSpan> timings, int pipelineIndex)
+        private void UpdateTimingLabels(in IspStageTimingsMs timings, int pipelineIndex)
         {
-            if (timings == null) return;
+            Label bwLabel = pipelineIndex == 1 ? lblBWTime1 : lblBWTime2;
+            Label awbLabel = pipelineIndex == 1 ? lblAWBTime1 : lblAWBTime2;
+            Label denoiseLabel = pipelineIndex == 1 ? lblDenoiseTime1 : lblDenoiseTime2;
+            Label demosaicLabel = pipelineIndex == 1 ? lblDemosaicTime1 : lblDemosaicTime2;
+            Label ccmLabel = pipelineIndex == 1 ? lblCCMTime1 : lblCCMTime2;
+            Label toneLabel = pipelineIndex == 1 ? lblToneTime1 : lblToneTime2;
+            Label sharpenLabel = pipelineIndex == 1 ? lblSharpenTime1 : lblSharpenTime2;
 
-            Func<string, string> fmt = k =>
-            {
-                if (!timings.TryGetValue(k, out var t)) return "-";
-                return $"{(int)t.TotalMilliseconds} ms";
-            };
+            SetTimingLabel(bwLabel, timings.Wbl);
+            SetTimingLabel(awbLabel, timings.Awb);
+            SetTimingLabel(denoiseLabel, timings.Denoise);
+            SetTimingLabel(demosaicLabel, timings.Demosaic);
+            SetTimingLabel(ccmLabel, timings.Ccm);
+            SetTimingLabel(toneLabel, timings.Gamma);
+            SetTimingLabel(sharpenLabel, timings.Sharpen);
+        }
 
-            if (pipelineIndex == 1)
-            {
-                if (lblBWTime1 != null) lblBWTime1.Text = fmt("BlackWhiteLevel");
-                if (lblAWBTime1 != null) lblAWBTime1.Text = fmt("AutoWhiteBalance");
-                if (lblDenoiseTime1 != null) lblDenoiseTime1.Text = fmt("Denoise");
-                if (lblDemosaicTime1 != null) lblDemosaicTime1.Text = fmt("Demosaic");
-                if (lblCCMTime1 != null) lblCCMTime1.Text = fmt("ColorCorrection");
-                if (lblToneTime1 != null) lblToneTime1.Text = fmt("GammaCorrection");
-                if (lblSharpenTime1 != null) lblSharpenTime1.Text = fmt("Sharpening");
-            }
-            else
-            {
-                if (lblBWTime2 != null) lblBWTime2.Text = fmt("BlackWhiteLevel");
-                if (lblAWBTime2 != null) lblAWBTime2.Text = fmt("AutoWhiteBalance");
-                if (lblDenoiseTime2 != null) lblDenoiseTime2.Text = fmt("Denoise");
-                if (lblDemosaicTime2 != null) lblDemosaicTime2.Text = fmt("Demosaic");
-                if (lblCCMTime2 != null) lblCCMTime2.Text = fmt("ColorCorrection");
-                if (lblToneTime2 != null) lblToneTime2.Text = fmt("GammaCorrection");
-                if (lblSharpenTime2 != null) lblSharpenTime2.Text = fmt("Sharpening");
-            }
+        private static void SetTimingLabel(Label label, double ms)
+        {
+            if (label == null) return;
+            bool isFinite = !double.IsNaN(ms) && !double.IsInfinity(ms);
+            label.Text = isFinite && ms >= 0 ? $"{(int)ms} ms" : "-";
         }
 
         private void btn_P50Switch_Click(object sender, EventArgs e)
@@ -813,5 +805,9 @@ namespace ISP_Comparison
             }
         }
 
+        private void ckb_UseCUDA_CheckedChanged(object sender, EventArgs e)
+        {
+
+        }
     }
 }

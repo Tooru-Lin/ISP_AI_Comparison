@@ -201,6 +201,7 @@ namespace ISP_Comparison
             this.nud_P50 = new System.Windows.Forms.NumericUpDown();
             this.lbl_P50 = new System.Windows.Forms.Label();
             this.btn_P50Switch = new System.Windows.Forms.Button();
+            this.ckb_UseCUDA = new System.Windows.Forms.CheckBox();
             this.gbPipeline1.SuspendLayout();
             this.gbPipeline2.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.pbDisplay1)).BeginInit();
@@ -1325,10 +1326,23 @@ namespace ISP_Comparison
             this.btn_P50Switch.Text = "Disable";
             this.btn_P50Switch.Click += new System.EventHandler(this.btn_P50Switch_Click);
             // 
+            // ckb_UseCUDA
+            // 
+            this.ckb_UseCUDA.AutoSize = true;
+            this.ckb_UseCUDA.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.ckb_UseCUDA.Location = new System.Drawing.Point(1053, 17);
+            this.ckb_UseCUDA.Name = "ckb_UseCUDA";
+            this.ckb_UseCUDA.Size = new System.Drawing.Size(106, 24);
+            this.ckb_UseCUDA.TabIndex = 27;
+            this.ckb_UseCUDA.Text = "Use CUDA";
+            this.ckb_UseCUDA.UseVisualStyleBackColor = true;
+            this.ckb_UseCUDA.CheckedChanged += new System.EventHandler(this.ckb_UseCUDA_CheckedChanged);
+            // 
             // DemoForm
             // 
             this.BackColor = System.Drawing.SystemColors.AppWorkspace;
             this.ClientSize = new System.Drawing.Size(1178, 822);
+            this.Controls.Add(this.ckb_UseCUDA);
             this.Controls.Add(this.btn_P50Switch);
             this.Controls.Add(this.lbl_P50);
             this.Controls.Add(this.nud_P50);
@@ -1366,5 +1380,6 @@ namespace ISP_Comparison
         private Label lblOption2;
         private Label lblStage2;
         private Button btn_P50Switch;
+        private CheckBox ckb_UseCUDA;
     }
 }

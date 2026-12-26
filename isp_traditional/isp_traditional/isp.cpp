@@ -109,14 +109,14 @@ struct CpuStageTimer {
 //   - xyz2srgb: XYZ→sRGB 矩陣
 //   - raw32: 轉換後的 32-bit float 原始影像
 // 回傳：
-//   - ErrCode::Ok 成功
-//   - ErrCode::FileOpenFailed 檔案開啟失敗
-//   - ErrCode::UnpackFailed 解包失敗
-//   - ErrCode::EmptyImage 影像為空
-//   - ErrCode::Exception 例外發生
-//   - ErrCode::Unknown 未知錯誤
+//   - ISP_ErrCode::OK 成功
+//   - ISP_ErrCode::FileOpenFailed 檔案開啟失敗
+//   - ISP_ErrCode::UnpackFailed 解包失敗
+//   - ISP_ErrCode::EmptyImage 影像為空
+//   - ISP_ErrCode::Exception 例外發生
+//   - ISP_ErrCode::ISP_Unknown 未知錯誤
 // ========================================
-ISP::ErrCode ISP::loadRawWithLibRaw(
+ISP_ErrCode ISP::loadRawWithLibRaw(
     const std::string& filename,
     int& width,
     int& height,
@@ -133,14 +133,14 @@ ISP::ErrCode ISP::loadRawWithLibRaw(
         int ret = RawProcessor.open_file(filename.c_str());
         if (ret != LIBRAW_SUCCESS) {
             std::cerr << "Cannot open file: " << filename << " Error: " << libraw_strerror(ret) << std::endl;
-            return ErrCode::FileOpenFailed;
+            return ISP_ErrCode::FileOpenFailed;
         }
 
         // 2. 解包 RAW 數據
         ret = RawProcessor.unpack();
         if (ret != LIBRAW_SUCCESS) {
             std::cerr << "Cannot unpack raw data: " << libraw_strerror(ret) << std::endl;
-            return ErrCode::UnpackFailed;
+            return ISP_ErrCode::UnpackFailed;
         }
 
         // 3. 讀取 LibRaw 官方標註的黑邊偏移量(取代手動除以 2)
@@ -195,22 +195,22 @@ ISP::ErrCode ISP::loadRawWithLibRaw(
         // 11. 防呆檢查
         if (raw16.empty()) {
             std::cerr << "Failed to load image!" << std::endl;
-            return ErrCode::EmptyImage;
+            return ISP_ErrCode::EmptyImage;
         }
 
         // 12. 轉換為 CV_32F 格式並立即釋放 raw16 暫存
         raw16.convertTo(raw32, CV_32F);
         raw16.release();
 
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in loadRawWithLibRaw: " << ex.what() << std::endl;
-        return ErrCode::Exception;
+        return ISP_ErrCode::Exception;
     }
     catch (...) {
         std::cerr << "Unknown exception in loadRawWithLibRaw" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
 }
 
@@ -222,22 +222,22 @@ ISP::ErrCode ISP::loadRawWithLibRaw(
 // 輸出參數：
 //   - img: 修改後的影像
 // 回傳：
-//   - ErrCode::Ok 成功
-//   - ErrCode::InvalidInput 輸入格式不支援
-//   - ErrCode::Exception 例外發生
-//   - ErrCode::Unknown 未知錯誤
+//   - ISP_ErrCode::OK 成功
+//   - ISP_ErrCode::InvalidInput 輸入格式不支援
+//   - ISP_ErrCode::Exception 例外發生
+//   - ISP_ErrCode::ISP_Unknown 未知錯誤
 // ========================================
-ISP::ErrCode ISP::applyPreMul(cv::Mat& img, const std::vector<float> pre_mul) {
+ISP_ErrCode ISP::applyPreMul(cv::Mat& img, const std::vector<float> pre_mul) {
     try {
         // 防呆：檢查輸入格式
         if (img.empty()) {
-            return ErrCode::EmptyImage;
+            return ISP_ErrCode::EmptyImage;
         }
         if (img.type() != CV_32FC3) {
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
         if (pre_mul.size() != 3) {
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         // 拆成通道
@@ -250,15 +250,15 @@ ISP::ErrCode ISP::applyPreMul(cv::Mat& img, const std::vector<float> pre_mul) {
         channels[2] *= pre_mul[2]; // R
 
         cv::merge(channels, img);
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in applyPreMul: " << ex.what() << std::endl;
-        return ErrCode::Exception;
+        return ISP_ErrCode::Exception;
     }
     catch (...) {
         std::cerr << "Unknown exception in applyPreMul" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
 }
 
@@ -271,18 +271,18 @@ ISP::ErrCode ISP::applyPreMul(cv::Mat& img, const std::vector<float> pre_mul) {
 // 輸出參數：
 //   - raw: 修改後的正規化影像
 // 回傳：
-//   - ErrCode::Ok 成功
-//   - ErrCode::EmptyImage 影像為空
-//   - ErrCode::Exception 例外發生
-//   - ErrCode::Unknown 未知錯誤
+//   - ISP_ErrCode::OK 成功
+//   - ISP_ErrCode::EmptyImage 影像為空
+//   - ISP_ErrCode::Exception 例外發生
+//   - ISP_ErrCode::ISP_Unknown 未知錯誤
 // ========================================
-ISP::ErrCode ISP::blackAndWhiteLevelCorrection(cv::Mat& raw, float black_level, float white_level) {
+ISP_ErrCode ISP::blackAndWhiteLevelCorrection(cv::Mat& raw, float black_level, float white_level) {
     try {
         if (raw.empty()) {
-            return ErrCode::EmptyImage;
+            return ISP_ErrCode::EmptyImage;
         }
         if (white_level <= black_level) {
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         // 1. 轉 float 以進行除法
@@ -291,15 +291,15 @@ ISP::ErrCode ISP::blackAndWhiteLevelCorrection(cv::Mat& raw, float black_level, 
         // 2. 再除以 (white_level - black_level) 以 normalize 到 0~1
         raw = (raw - black_level) / (white_level - black_level);
 
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in blackAndWhiteLevelCorrection: " << ex.what() << std::endl;
-        return ErrCode::Exception;
+        return ISP_ErrCode::Exception;
     }
     catch (...) {
         std::cerr << "Unknown exception in blackAndWhiteLevelCorrection" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
 }
 
@@ -311,14 +311,14 @@ ISP::ErrCode ISP::blackAndWhiteLevelCorrection(cv::Mat& raw, float black_level, 
 // 輸出參數：
 //    - gain_R, gain_G, gain_B: 計算出的 RGB 增益
 // ========================================
-ISP::ErrCode ISP::calAWBGain_GrayWorld(const cv::Mat& rawImg, double& gain_R, double& gain_G, double& gain_B) {
+ISP_ErrCode ISP::calAWBGain_GrayWorld(const cv::Mat& rawImg, double& gain_R, double& gain_G, double& gain_B) {
     try {
         // 防呆：檢查輸入 (RAW 應為單通道 CV_32F)
         if (rawImg.empty()) {
-            return ErrCode::EmptyImage;
+            return ISP_ErrCode::EmptyImage;
         }
         if (rawImg.depth() != CV_32F || rawImg.channels() != 1) {
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         double sumB = 0.0, sumG = 0.0, sumR = 0.0;
@@ -373,15 +373,15 @@ ISP::ErrCode ISP::calAWBGain_GrayWorld(const cv::Mat& rawImg, double& gain_R, do
         gain_G = meanGray / (meanG + eps);
         gain_B = meanGray / (meanB + eps);
 
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in calAWBGain_GrayWorld: " << ex.what() << std::endl;
-        return ErrCode::Exception;
+        return ISP_ErrCode::Exception;
     }
     catch (...) {
         std::cerr << "Unknown exception in calAWBGain_GrayWorld" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
 }
 
@@ -393,14 +393,14 @@ ISP::ErrCode ISP::calAWBGain_GrayWorld(const cv::Mat& rawImg, double& gain_R, do
 // 輸出參數：
 //    - gain_R, gain_G, gain_B: 計算出的 RGB 增益
 // ========================================
-ISP::ErrCode ISP::calAWBGain_WhitePatch(const cv::Mat& rawImg, double& gain_R, double& gain_G, double& gain_B) {
+ISP_ErrCode ISP::calAWBGain_WhitePatch(const cv::Mat& rawImg, double& gain_R, double& gain_G, double& gain_B) {
     try {
         // 防呆：檢查輸入 (RAW 應為單通道 CV_32F)
         if (rawImg.empty()) {
-            return ErrCode::EmptyImage;
+            return ISP_ErrCode::EmptyImage;
         }
         if (rawImg.depth() != CV_32F || rawImg.channels() != 1) {
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         int height = rawImg.rows;
@@ -448,15 +448,15 @@ ISP::ErrCode ISP::calAWBGain_WhitePatch(const cv::Mat& rawImg, double& gain_R, d
         gain_G = 1.0;
         gain_B = G_mean / (B_mean + eps);
 
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in calAWBGain_WhitePatch: " << ex.what() << std::endl;
-        return ErrCode::Exception;
+        return ISP_ErrCode::Exception;
     }
     catch (...) {
         std::cerr << "Unknown exception in calAWBGain_WhitePatch" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
 }
 
@@ -470,16 +470,16 @@ ISP::ErrCode ISP::calAWBGain_WhitePatch(const cv::Mat& rawImg, double& gain_R, d
 // 輸出參數：
 //   - raw32: 修改後的影像
 // 回傳：
-//   - ErrCode::Ok 成功
-//   - ErrCode::EmptyImage 影像為空
-//   - ErrCode::Exception 例外發生
-//   - ErrCode::Unknown 未知錯誤
+//   - ISP_ErrCode::OK 成功
+//   - ISP_ErrCode::EmptyImage 影像為空
+//   - ISP_ErrCode::Exception 例外發生
+//   - ISP_ErrCode::ISP_Unknown 未知錯誤
 // ========================================
-ISP::ErrCode ISP::applyAWBGain(cv::Mat& raw32, int height, int width, double gainR, double gainG, double gainB) {
+ISP_ErrCode ISP::applyAWBGain(cv::Mat& raw32, int height, int width, double gainR, double gainG, double gainB) {
     try {
         // 防呆：檢查影像
         if (raw32.empty() || height <= 0 || width <= 0) {
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         // 建立增益對應表 (Bayer RGGB 模式)
@@ -502,29 +502,29 @@ ISP::ErrCode ISP::applyAWBGain(cv::Mat& raw32, int height, int width, double gai
         //cv::threshold(raw32, raw32, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
         //cv::threshold(raw32, raw32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in applyAWBGain: " << ex.what() << std::endl;
-        return ErrCode::Exception;
+        return ISP_ErrCode::Exception;
     }
     catch (...) {
         std::cerr << "Unknown exception in applyAWBGain" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
 }
 
 
 // 改用 Bilateral Filter（雙邊濾波） 能將處理時間從數秒直接降至 數毫秒（ms） 等級，同時有效避免高斯模糊帶來的邊緣破壞。
 // 在 Bayer RAW 的 4 子通道架構下，結合 OpenMP 對 4 個 Channel 併行處理，可以直接套用以下重構程式碼：
-ISP::ErrCode ISP::Denoise_Bilateral(cv::Mat& raw, float sigmaColor, float sigmaSpace) {
+ISP_ErrCode ISP::Denoise_Bilateral(cv::Mat& raw, float sigmaColor, float sigmaSpace) {
     try {
-        if (raw.empty()) return ISP::ErrCode::EmptyImage;
-        if (raw.depth() != CV_32F || raw.channels() != 1) return ISP::ErrCode::InvalidInput;
+        if (raw.empty()) return ISP_ErrCode::EmptyImage;
+        if (raw.depth() != CV_32F || raw.channels() != 1) return ISP_ErrCode::InvalidInput;
 
         int h = raw.rows;
         int w = raw.cols;
-        if (w % 2 != 0 || h % 2 != 0) return ISP::ErrCode::InvalidInput;
+        if (w % 2 != 0 || h % 2 != 0) return ISP_ErrCode::InvalidInput;
 
         int halfH = h / 2;
         int halfW = w / 2;
@@ -591,11 +591,11 @@ ISP::ErrCode ISP::Denoise_Bilateral(cv::Mat& raw, float sigmaColor, float sigmaS
         //cv::threshold(raw, raw, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
         //cv::threshold(raw, raw, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
             
-        return ISP::ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in Denoise_Bilateral: " << ex.what() << std::endl;
-        return ISP::ErrCode::Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -613,18 +613,18 @@ ISP::ErrCode ISP::Denoise_Bilateral(cv::Mat& raw, float sigmaColor, float sigmaS
 // 輸出參數：
 //   - out_bgr32: 輸出 BGR 影像 (CV_32F 3-channel)
 // 回傳：
-//   - ErrCode::Ok 成功
-//   - ErrCode::EmptyImage 影像為空
-//   - ErrCode::InvalidInput 輸入格式不支援
-//   - ErrCode::DemosaicFailed demosaic 過程失敗
-//   - ErrCode::Exception 例外發生
-//   - ErrCode::Unknown 未知錯誤
+//   - ISP_ErrCode::OK 成功
+//   - ISP_ErrCode::EmptyImage 影像為空
+//   - ISP_ErrCode::InvalidInput 輸入格式不支援
+//   - ISP_ErrCode::DemosaicFailed demosaic 過程失敗
+//   - ISP_ErrCode::Exception 例外發生
+//   - ISP_ErrCode::ISP_Unknown 未知錯誤
 // ========================================
-ISP::ErrCode ISP::demosaic(const cv::Mat& rawIn, cv::Mat& out_bgr32) {
+ISP_ErrCode ISP::demosaic(const cv::Mat& rawIn, cv::Mat& out_bgr32) {
     try {
         // 防呆：檢查輸入
         if (rawIn.empty()) {
-            return ErrCode::EmptyImage;
+            return ISP_ErrCode::EmptyImage;
         }
 
         cv::Mat raw32;
@@ -638,7 +638,7 @@ ISP::ErrCode ISP::demosaic(const cv::Mat& rawIn, cv::Mat& out_bgr32) {
         }
         else {
             // 不支援的輸入格式
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         // 2. clip <0 (防止負值)
@@ -656,7 +656,7 @@ ISP::ErrCode ISP::demosaic(const cv::Mat& rawIn, cv::Mat& out_bgr32) {
         cv::cvtColor(raw16, bgr16, cv::COLOR_BayerBG2BGR); // Bayer pattern 視 sensor 而定
 
         if (bgr16.empty()) {
-            return ErrCode::DemosaicFailed;
+            return ISP_ErrCode::DemosaicFailed;
         }
 
         // 6. 轉回 float 0~1
@@ -668,41 +668,41 @@ ISP::ErrCode ISP::demosaic(const cv::Mat& rawIn, cv::Mat& out_bgr32) {
         //cv::threshold(bgr32, bgr32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
         out_bgr32 = bgr32;
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in demosaic: " << ex.what() << std::endl;
-        return ErrCode::DemosaicFailed;
+        return ISP_ErrCode::DemosaicFailed;
     }
     catch (...) {
         std::cerr << "Unknown exception in demosaic" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
 }
 
 
 // 設定 / 載入 ONNX 模型
-ISP::ErrCode ISP::setAiDenoiseModel(const char* modelPath)
+ISP_ErrCode ISP::setAiDenoiseModel(const char* modelPath)
 {
     try {
         if (!modelPath || modelPath[0] == '\0') {
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
-        return get_shared_onnx_denoise_runner().load(modelPath) ? ErrCode::Ok : ErrCode::DemosaicFailed;
+        return get_shared_onnx_denoise_runner().load(modelPath) ? ISP_ErrCode::OK : ISP_ErrCode::DemosaicFailed;
     }
     catch (const std::exception& e) {
         std::cerr << "[AI Demosaic] Model loading failed: " << e.what() << std::endl;
-        return ErrCode::DemosaicFailed;
+        return ISP_ErrCode::DemosaicFailed;
     }
     //try {
 
     //    if (!modelPath || modelPath[0] == '\0') {
-    //        return ErrCode::InvalidInput;
+    //        return ISP_ErrCode::InvalidInput;
     //    }
 
     //    const std::string path_str(modelPath);
     //    if (ort_session && ai_model_path == path_str) {
-    //        return ErrCode::Ok;
+    //        return ISP_ErrCode::OK;
     //    }
 
     //    // 1. 只有在尚未建立 Env 時才初始化 (Lazy Init)
@@ -734,7 +734,7 @@ ISP::ErrCode ISP::setAiDenoiseModel(const char* modelPath)
     //    std::ifstream model_file(modelPath, std::ios::binary | std::ios::ate);
     //    if (!model_file.is_open()) {
     //        std::cerr << "[AI Demosaic] 無法開啟模型檔案: " << modelPath << std::endl;
-    //        return ErrCode::DemosaicFailed;
+    //        return ISP_ErrCode::DemosaicFailed;
     //    }
 
     //    std::streamsize model_size = model_file.tellg();
@@ -743,7 +743,7 @@ ISP::ErrCode ISP::setAiDenoiseModel(const char* modelPath)
     //    std::vector<char> model_buffer(model_size);
     //    if (!model_file.read(model_buffer.data(), model_size)) {
     //        std::cerr << "[AI Demosaic] 讀取模型內容失敗" << std::endl;
-    //        return ErrCode::DemosaicFailed;
+    //        return ISP_ErrCode::DemosaicFailed;
     //    }
     //    model_file.close(); // 讀取完成後立刻關閉檔案，不留鎖定
 
@@ -764,34 +764,34 @@ ISP::ErrCode ISP::setAiDenoiseModel(const char* modelPath)
     //    ort_output_name = output_name_ptr.get();
 
     //    ai_model_path = path_str;
-    //    return ErrCode::Ok;
+    //    return ISP_ErrCode::OK;
     //}
     //catch (const std::exception& e) {
     //    std::cerr << "[AI Demosaic] Model loading failed: " << e.what() << std::endl;
-    //    return ErrCode::DemosaicFailed;
+    //    return ISP_ErrCode::DemosaicFailed;
     //}
 }
 
 // 使用已載入模型進行推論
-ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
+ISP_ErrCode ISP::aiDenoise(cv::Mat& raw)
 {
     try {
-        if (raw.empty()) return ErrCode::EmptyImage;
-        return get_shared_onnx_denoise_runner().run(raw) ? ErrCode::Ok : ErrCode::DenoiseFailed;
+        if (raw.empty()) return ISP_ErrCode::EmptyImage;
+        return get_shared_onnx_denoise_runner().run(raw) ? ISP_ErrCode::OK : ISP_ErrCode::DenoiseFailed;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in aiDenoise: " << ex.what() << std::endl;
-        return ErrCode::Exception;
+        return ISP_ErrCode::Exception;
     }
     catch (...) {
         std::cerr << "Unknown exception in aiDenoise" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
     //try {
-    //    if (raw.empty()) return ErrCode::EmptyImage;
+    //    if (raw.empty()) return ISP_ErrCode::EmptyImage;
     //    if (!ort_session) {
     //        std::cerr << "aiDenoise: ONNX Session not initialized! Please call setAiDenoiseModel first." << std::endl;
-    //        return ErrCode::InvalidInput;
+    //        return ISP_ErrCode::InvalidInput;
     //    }
 
     //    gammaCorrection(raw, 2.2f);
@@ -808,7 +808,7 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
     //        raw.convertTo(inputMat, CV_32F, 1.0 / 255.0);
     //    }
     //    else {
-    //        return ErrCode::InvalidInput;
+    //        return ISP_ErrCode::InvalidInput;
     //    }
 
     //    std::cerr << "aiDenoise: inputMat size = " << inputMat.cols << "x" << inputMat.rows
@@ -822,7 +822,7 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
 
     //        if ((H % 2) != 0 || (W % 2) != 0) {
     //            std::cerr << "aiDenoise: Bayer raw dimensions must be even. H=" << H << " W=" << W << std::endl;
-    //            return ErrCode::InvalidInput;
+    //            return ISP_ErrCode::InvalidInput;
     //        }
 
     //        int h2 = H / 2;
@@ -917,12 +917,12 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
     //    }
     //    catch (const Ort::Exception& e) {
     //        std::cerr << "ONNX Runtime inference failed: " << e.what() << std::endl;
-    //        return ErrCode::DenoiseFailed;
+    //        return ISP_ErrCode::DenoiseFailed;
     //    }
 
     //    if (outputTensors.empty() || !outputTensors[0].IsTensor()) {
     //        std::cerr << "Invalid output tensor from ONNX Runtime" << std::endl;
-    //        return ErrCode::DenoiseFailed;
+    //        return ISP_ErrCode::DenoiseFailed;
     //    }
 
     //    // =========================================================================
@@ -933,7 +933,7 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
 
     //    if (outDims.size() != 4) {
     //        std::cerr << "Unexpected output dimensions from model: " << outDims.size() << std::endl;
-    //        return ErrCode::DenoiseFailed;
+    //        return ISP_ErrCode::DenoiseFailed;
     //    }
 
     //    int outN = static_cast<int>(outDims[0]);
@@ -943,7 +943,7 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
 
     //    if (outN < 1 || outC != 4) {
     //        std::cerr << "Model output channels not 4: " << outC << std::endl;
-    //        return ErrCode::DenoiseFailed;
+    //        return ISP_ErrCode::DenoiseFailed;
     //    }
 
     //    // 取得輸出 float 陣列指標
@@ -990,7 +990,7 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
     //    // }
     //    if (outN != 1 || outC != 4) {
     //        std::cerr << "Unexpected model output shape: N=" << outN << ", C=" << outC << std::endl;
-    //        return ErrCode::DenoiseFailed;
+    //        return ISP_ErrCode::DenoiseFailed;
     //    }
 
     //    float* floatResults = outputTensors[0].GetTensorMutableData<float>();
@@ -998,50 +998,50 @@ ISP::ErrCode ISP::aiDenoise(cv::Mat& raw)
     //    unpackNchwToBayer(floatResults, outH, outW, raw);
     //    gammaCorrection(raw, 1.0f / 2.2f);
 
-    //    return ErrCode::Ok;
+    //    return ISP_ErrCode::OK;
     //}
     //catch (const std::exception& ex) {
     //    std::cerr << "Exception in aiDenoise: " << ex.what() << std::endl;
-    //    return ErrCode::Exception;
+    //    return ISP_ErrCode::Exception;
     //}
     //catch (...) {
     //    std::cerr << "Unknown exception in aiDenoise" << std::endl;
-    //    return ErrCode::Unknown;
+    //    return ISP_ErrCode::ISP_Unknown;
     //}
 }
 
 // 用指定 modelPath 直接推論（單次）
-ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
+ISP_ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
 {
     try {
         if (!modelPath || modelPath[0] == '\0') {
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
-        return get_shared_onnx_denoise_runner().runWithModel(raw, modelPath) ? ErrCode::Ok : ErrCode::DenoiseFailed;
+        return get_shared_onnx_denoise_runner().runWithModel(raw, modelPath) ? ISP_ErrCode::OK : ISP_ErrCode::DenoiseFailed;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in aiDenoiseWithModel: " << ex.what() << std::endl;
-        return ErrCode::Exception;
+        return ISP_ErrCode::Exception;
     }
     catch (...) {
         std::cerr << "Unknown exception in aiDenoiseWithModel" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
     //try {
     //    // 1. 載入模型（若失敗會回傳錯誤）
     //    ErrCode ec = setAiDenoiseModel(modelPath);
-    //    if (ec != ErrCode::Ok) return ec;
+    //    if (ec != ISP_ErrCode::OK) return ec;
 
     //    // 2. 執行 denoise
     //    return aiDenoise(raw);
     //}
     //catch (const std::exception& ex) {
     //    std::cerr << "Exception in aiDenoiseWithModel: " << ex.what() << std::endl;
-    //    return ErrCode::Exception;
+    //    return ISP_ErrCode::Exception;
     //}
     //catch (...) {
     //    std::cerr << "Unknown exception in aiDenoiseWithModel" << std::endl;
-    //    return ErrCode::Unknown;
+    //    return ISP_ErrCode::ISP_Unknown;
     //}
 }
 
@@ -1074,21 +1074,21 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
     };
 
     
-    ISP::ErrCode ISP::setAiDenoiseEngine(const char* enginePath) {
+    ISP_ErrCode ISP::setAiDenoiseEngine(const char* enginePath) {
         try {
             if (!enginePath || enginePath[0] == '\0') {
-                return ErrCode::InvalidInput;
+                return ISP_ErrCode::InvalidInput;
             }
 
             const std::string path_str(enginePath);
             if (trt_impl_ && trt_impl_->context && trt_engine_path == path_str) {
-                return ErrCode::Ok;
+                return ISP_ErrCode::OK;
             }
 
             std::ifstream file(enginePath, std::ios::binary | std::ios::ate);
             if (!file.is_open()) {
                 std::cerr << "[AI Denoise TRT] 無法開啟 engine: " << enginePath << std::endl;
-                return ErrCode::DemosaicFailed;
+                return ISP_ErrCode::DemosaicFailed;
             }
 
             const std::streamsize size = file.tellg();
@@ -1096,21 +1096,21 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
             std::vector<char> blob(static_cast<size_t>(size));
             if (!file.read(blob.data(), size)) {
                 std::cerr << "[AI Denoise TRT] 讀取 engine 失敗" << std::endl;
-                return ErrCode::DemosaicFailed;
+                return ISP_ErrCode::DemosaicFailed;
             }
 
             auto impl = std::make_unique<TrtDenoiseImpl>();
             impl->runtime.reset(nvinfer1::createInferRuntime(impl->logger));
-            if (!impl->runtime) return ErrCode::DemosaicFailed;
+            if (!impl->runtime) return ISP_ErrCode::DemosaicFailed;
 
             impl->engine.reset(impl->runtime->deserializeCudaEngine(blob.data(), blob.size()));
-            if (!impl->engine) return ErrCode::DemosaicFailed;
+            if (!impl->engine) return ISP_ErrCode::DemosaicFailed;
 
             impl->context.reset(impl->engine->createExecutionContext());
-            if (!impl->context) return ErrCode::DemosaicFailed;
+            if (!impl->context) return ISP_ErrCode::DemosaicFailed;
 
             if (cudaStreamCreateWithFlags(&impl->stream, cudaStreamNonBlocking) != cudaSuccess) {
-                return ErrCode::DemosaicFailed;
+                return ISP_ErrCode::DemosaicFailed;
             }
 
             // 假設單入單出（可依 IO tensor 數量改用名字查找）
@@ -1126,25 +1126,25 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
             }
             if (impl->input_name.empty() || impl->output_name.empty()) {
                 std::cerr << "[AI Denoise TRT] 找不到 input/output tensor 名稱" << std::endl;
-                return ErrCode::DemosaicFailed;
+                return ISP_ErrCode::DemosaicFailed;
             }
 
             delete trt_impl_;
             trt_impl_ = impl.release();
             trt_engine_path = path_str;
-            return ErrCode::Ok;
+            return ISP_ErrCode::OK;
         }
         catch (const std::exception& e) {
             std::cerr << "[AI Denoise TRT] Exception: " << e.what() << std::endl;
-            return ErrCode::Exception;
+            return ISP_ErrCode::Exception;
         }
     }
 
-    ISP::ErrCode ISP::aiDenoiseTrt(cv::Mat& raw) {
-        if (raw.empty()) return ErrCode::EmptyImage;
+    ISP_ErrCode ISP::aiDenoiseTrt(cv::Mat& raw) {
+        if (raw.empty()) return ISP_ErrCode::EmptyImage;
         if (!trt_impl_ || !trt_impl_->context) {
             std::cerr << "aiDenoiseTrt: Engine not initialized! Call setAiDenoiseEngine first." << std::endl;
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         gammaCorrection(raw, 2.2f);
@@ -1153,27 +1153,27 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
         int h2 = 0, w2 = 0;
         if (!packBayerToNchw(raw, host_in, h2, w2)) {
             gammaCorrection(raw, 1.0f / 2.2f);
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         auto* ctx = trt_impl_->context.get();
         nvinfer1::Dims in_dims{ 4, {1, 4, h2, w2} };
         if (!ctx->setInputShape(trt_impl_->input_name.c_str(), in_dims)) {
             std::cerr << "[AI Denoise TRT] setInputShape 失敗 (" << h2 << "x" << w2 << ")" << std::endl;
-            return ErrCode::DenoiseFailed;
+            return ISP_ErrCode::DenoiseFailed;
         }
 
         const size_t in_bytes = host_in.size() * sizeof(float);
         if (trt_impl_->cap_input_bytes < in_bytes) {
             if (trt_impl_->d_input) cudaFree(trt_impl_->d_input);
-            if (cudaMalloc(&trt_impl_->d_input, in_bytes) != cudaSuccess) return ErrCode::DenoiseFailed;
+            if (cudaMalloc(&trt_impl_->d_input, in_bytes) != cudaSuccess) return ISP_ErrCode::DenoiseFailed;
             trt_impl_->cap_input_bytes = in_bytes;
         }
 
         nvinfer1::Dims out_dims = ctx->getTensorShape(trt_impl_->output_name.c_str());
         if (out_dims.nbDims != 4 || out_dims.d[1] != 4) {
             std::cerr << "[AI Denoise TRT] 非預期的輸出維度" << std::endl;
-            return ErrCode::DenoiseFailed;
+            return ISP_ErrCode::DenoiseFailed;
         }
         const int out_h2 = static_cast<int>(out_dims.d[2]);
         const int out_w2 = static_cast<int>(out_dims.d[3]);
@@ -1182,7 +1182,7 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
 
         if (trt_impl_->cap_output_bytes < out_bytes) {
             if (trt_impl_->d_output) cudaFree(trt_impl_->d_output);
-            if (cudaMalloc(&trt_impl_->d_output, out_bytes) != cudaSuccess) return ErrCode::DenoiseFailed;
+            if (cudaMalloc(&trt_impl_->d_output, out_bytes) != cudaSuccess) return ISP_ErrCode::DenoiseFailed;
             trt_impl_->cap_output_bytes = out_bytes;
         }
 
@@ -1192,7 +1192,7 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
 
         if (!ctx->enqueueV3(trt_impl_->stream)) {
             std::cerr << "[AI Denoise TRT] enqueueV3 失敗" << std::endl;
-            return ErrCode::DenoiseFailed;
+            return ISP_ErrCode::DenoiseFailed;
         }
 
         std::vector<float> host_out(out_elems);
@@ -1201,12 +1201,12 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
 
         unpackNchwToBayer(host_out.data(), out_h2, out_w2, raw);
         gammaCorrection(raw, 1.0f / 2.2f);
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
 
-    ISP::ErrCode ISP::aiDenoiseWithEngine(cv::Mat& raw, const char* enginePath) {
+    ISP_ErrCode ISP::aiDenoiseWithEngine(cv::Mat& raw, const char* enginePath) {
         ErrCode ec = setAiDenoiseEngine(enginePath);
-        if (ec != ErrCode::Ok) return ec;
+        if (ec != ISP_ErrCode::OK) return ec;
         return aiDenoiseTrt(raw);
 }
 #endif
@@ -1225,23 +1225,23 @@ ISP::ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
 // 輸出參數：
 //   - out: 色彩校正後的影像
 // 回傳：
-//   - ErrCode::Ok 成功
-//   - ErrCode::EmptyImage 影像或 CCM 為空
-//   - ErrCode::InvalidInput 輸入格式不支援
-//   - ErrCode::ColorCorrectionFailed 色彩校正失敗
-//   - ErrCode::Exception 例外發生
-//   - ErrCode::Unknown 未知錯誤
+//   - ISP_ErrCode::OK 成功
+//   - ISP_ErrCode::EmptyImage 影像或 CCM 為空
+//   - ISP_ErrCode::InvalidInput 輸入格式不支援
+//   - ISP_ErrCode::ColorCorrectionFailed 色彩校正失敗
+//   - ISP_ErrCode::Exception 例外發生
+//   - ISP_ErrCode::ISP_Unknown 未知錯誤
 // ========================================
-ISP::ErrCode ISP::colorCorrection(cv::Mat& img, const cv::Mat& ccm) {
+ISP_ErrCode ISP::colorCorrection(cv::Mat& img, const cv::Mat& ccm) {
     try {
         if (img.empty()) {
-            return ErrCode::EmptyImage;
+            return ISP_ErrCode::EmptyImage;
         }
         if (ccm.empty() || ccm.rows != 3 || ccm.cols != 3) {
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
         if (img.channels() != 3) {
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         // 1. 直接轉為 32F 並原地覆蓋 img（若原本就是 CV_32F，OpenCV 會直接共用資料）
@@ -1270,15 +1270,15 @@ ISP::ErrCode ISP::colorCorrection(cv::Mat& img, const cv::Mat& ccm) {
         // cv::threshold(img, img, 0.0, 0.0, cv::THRESH_TOZERO);
         // cv::threshold(img, img, 1.0, 1.0, cv::THRESH_TRUNC);
 
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in colorCorrection: " << ex.what() << std::endl;
-        return ErrCode::ColorCorrectionFailed;
+        return ISP_ErrCode::ColorCorrectionFailed;
     }
     catch (...) {
         std::cerr << "Unknown exception in colorCorrection" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
 }
 
@@ -1288,18 +1288,18 @@ ISP::ErrCode ISP::colorCorrection(cv::Mat& img, const cv::Mat& ccm) {
 // =========================================================================
 // 功能：RGGB 原始資料的亮度對齊與強健歸一化 (支援 CV_32FC4 或 1 通道)
 // =========================================================================
-ISP::ErrCode ISP::normalizeExposureByP50_RGGB(cv::Mat& img_float, float Target_P50) {
+ISP_ErrCode ISP::normalizeExposureByP50_RGGB(cv::Mat& img_float, float Target_P50) {
     try {
         if (img_float.empty()) {
-            return ErrCode::EmptyImage;
+            return ISP_ErrCode::EmptyImage;
         }
         int channels = img_float.channels();
         // 支援 4 通道 Bayer (RGGB) 或單通道解包後的 Bayer
         if (img_float.depth() != CV_32F || (channels != 4 && channels != 1)) {
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
         if (Target_P50 <= 0.0f) {
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         // =================================================================
@@ -1333,7 +1333,7 @@ ISP::ErrCode ISP::normalizeExposureByP50_RGGB(cv::Mat& img_float, float Target_P
         }
 
         if (sample_pixels.empty()) {
-            return ErrCode::Ok;
+            return ISP_ErrCode::OK;
         }
 
         // 1. 定義 ISP 相機系統的黑階/噪點底限
@@ -1402,23 +1402,23 @@ ISP::ErrCode ISP::normalizeExposureByP50_RGGB(cv::Mat& img_float, float Target_P
         // 最終邊界安全裁切 [0.0, 1.0]
         //cv::threshold(img_float, img_float, 0.0, 0.0, cv::THRESH_TOZERO);
 
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in normalizeExposureByP50_RGGB: " << ex.what() << std::endl;
-        return ErrCode::GammaFailed;
+        return ISP_ErrCode::GammaFailed;
     }
     catch (...) {
         std::cerr << "Unknown exception in normalizeExposureByP50_RGGB" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
 }
 
 
 
-ISP::ErrCode ISP::gammaCorrection(cv::Mat& img, float gamma_val) {
+ISP_ErrCode ISP::gammaCorrection(cv::Mat& img, float gamma_val) {
     try {
-        if (img.empty()) return ErrCode::EmptyImage;
+        if (img.empty()) return ISP_ErrCode::EmptyImage;
         if (gamma_val <= 0.0) gamma_val = 2.2;
 
         // 1. 安全夾取範圍 [0.0, 1.0]
@@ -1450,15 +1450,15 @@ ISP::ErrCode ISP::gammaCorrection(cv::Mat& img, float gamma_val) {
             }
         }
 
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const cv::Exception& ex) {
         std::cerr << "OpenCV Exception in gamma: " << ex.what() << std::endl;
-        return ErrCode::GammaFailed;
+        return ISP_ErrCode::GammaFailed;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in gamma: " << ex.what() << std::endl;
-        return ErrCode::GammaFailed;
+        return ISP_ErrCode::GammaFailed;
     }
 }
 
@@ -1472,17 +1472,17 @@ ISP::ErrCode ISP::gammaCorrection(cv::Mat& img, float gamma_val) {
 // 輸出參數：
 //   - img: 修改後的影像
 // 回傳：
-//   - ErrCode::Ok 成功
-//   - ErrCode::EmptyImage 影像為空
-//   - ErrCode::SharpeningFailed 銳化失敗
-//   - ErrCode::Exception 例外發生
-//   - ErrCode::Unknown 未知錯誤
+//   - ISP_ErrCode::OK 成功
+//   - ISP_ErrCode::EmptyImage 影像為空
+//   - ISP_ErrCode::SharpeningFailed 銳化失敗
+//   - ISP_ErrCode::Exception 例外發生
+//   - ISP_ErrCode::ISP_Unknown 未知錯誤
 // ========================================
-ISP::ErrCode ISP::sharpening(cv::Mat& img, double Sharpening_Level) {
+ISP_ErrCode ISP::sharpening(cv::Mat& img, double Sharpening_Level) {
     try {
         // 防呆：檢查輸入
         if (img.empty()) {
-            return ErrCode::EmptyImage;
+            return ISP_ErrCode::EmptyImage;
         }
 
         // 1. 建立高斯模糊版本
@@ -1496,15 +1496,15 @@ ISP::ErrCode ISP::sharpening(cv::Mat& img, double Sharpening_Level) {
         cv::threshold(img, img, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
         cv::threshold(img, img, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in sharpening: " << ex.what() << std::endl;
-        return ErrCode::SharpeningFailed;
+        return ISP_ErrCode::SharpeningFailed;
     }
     catch (...) {
         std::cerr << "Unknown exception in sharpening" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
 }
 
@@ -1518,18 +1518,18 @@ ISP::ErrCode ISP::sharpening(cv::Mat& img, double Sharpening_Level) {
 //   - scale: 縮放比例 (預設 1.0)
 //   - autoContrast: 是否自動對比度調整 (預設 true)
 // 回傳：
-//   - ErrCode::Ok 成功
-//   - ErrCode::EmptyImage 影像為空
-//   - ErrCode::InvalidInput 不支援的影像深度
-//   - ErrCode::PreviewFailed 預覽失敗
-//   - ErrCode::Exception 例外發生
-//   - ErrCode::Unknown 未知錯誤
+//   - ISP_ErrCode::OK 成功
+//   - ISP_ErrCode::EmptyImage 影像為空
+//   - ISP_ErrCode::InvalidInput 不支援的影像深度
+//   - ISP_ErrCode::PreviewFailed 預覽失敗
+//   - ISP_ErrCode::Exception 例外發生
+//   - ISP_ErrCode::ISP_Unknown 未知錯誤
 // ========================================
-ISP::ErrCode ISP::showPreview(const cv::Mat& img, const std::string& title, double scale, bool autoContrast) {
+ISP_ErrCode ISP::showPreview(const cv::Mat& img, const std::string& title, double scale, bool autoContrast) {
     try {
         // 防呆：檢查輸入
         if (img.empty()) {
-            return ErrCode::EmptyImage;
+            return ISP_ErrCode::EmptyImage;
         }
 
         cv::Mat preview8;
@@ -1566,7 +1566,7 @@ ISP::ErrCode ISP::showPreview(const cv::Mat& img, const std::string& title, doub
         }
         else {
             // 不支援的深度
-            return ErrCode::InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         // 2. 根據 scale 進行縮放
@@ -1583,15 +1583,15 @@ ISP::ErrCode ISP::showPreview(const cv::Mat& img, const std::string& title, doub
         cv::imshow(title, preview8);
         cv::waitKey(0);
 
-        return ErrCode::Ok;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in showPreview: " << ex.what() << std::endl;
-        return ErrCode::PreviewFailed;
+        return ISP_ErrCode::PreviewFailed;
     }
     catch (...) {
         std::cerr << "Unknown exception in showPreview" << std::endl;
-        return ErrCode::Unknown;
+        return ISP_ErrCode::ISP_Unknown;
     }
 }
 
@@ -1708,20 +1708,20 @@ static double getBiggestMean(const cv::Mat& channel, double ratio)
 }
 
 
-ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const int width, const float black, const float white, 
-    const float Norm_Target, const std::vector<float> cam_mul, cv::Mat& cam_rgb, const std::string modelPath, IspStageTimingsMs* out_timings)
+ISP_ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const int width, const float black, const float white, 
+    const float Norm_Target, const std::vector<float> cam_mul, cv::Mat& cam_rgb, const std::string modelPath, ISP_StageTimingsMs* out_timings)
 {
-    ISP::ErrCode ec = ISP::ErrCode::Ok;
+    ISP_ErrCode ec = ISP_ErrCode::OK;
     CpuStageTimer t_total;
-    IspStageTimingsMs timings{};
+    ISP_StageTimingsMs timings{};
     //......................................................................................................//
 
     // 白電平校正
-    if (ISP::bool_params["DoWhiteBlackLevel"] && !raw32.empty())
+    if (getParamBool(ISP_BoolParamKey::DO_WBL) && !raw32.empty())
     {
         CpuStageTimer t;
         ec = ISP::blackAndWhiteLevelCorrection(raw32, black, white);
-        if (ec != ISP::ErrCode::Ok) {
+        if (ec != ISP_ErrCode::OK) {
             std::cerr << "blackAndWhiteLevelCorrection failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return ec;
         }
@@ -1730,17 +1730,17 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
     //......................................................................................................//
     // 白平衡
 
-    if (ISP::bool_params["DoAWB"] && !raw32.empty())
+    if (getParamBool(ISP_BoolParamKey::DO_AWB) && !raw32.empty())
     {
         CpuStageTimer t;
         double gain_R = 1;
         double gain_G = 1;
         double gain_B = 1;
 
-        ISP::AWB_Method Method = getParamAWB();
+        ISP_AWB_Method Method = getParamAWB();
         switch (Method)
         {
-        case ISP::AWB_Method::Default:
+        case ISP_AWB_Method::AWB_Default:
         {
             float g_ref = (cam_mul[1] > 0.0f) ? cam_mul[1] : 1.0f;
 
@@ -1750,20 +1750,20 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
             gain_B = cam_mul[2] / g_ref; // B Gain
 
             ec = applyAWBGain(raw32, height, width, gain_R, gain_G, gain_B);
-            if (ec != ISP::ErrCode::Ok) {
+            if (ec != ISP_ErrCode::OK) {
                 std::cerr << "applyAWBGain failed with ErrCode=" << static_cast<int>(ec) << std::endl;
                 return ec;
             }
 
         }
         break;
-        case ISP::AWB_Method::GrayWorld:
+        case ISP_AWB_Method::GrayWorld:
         {
             ec = calAWBGain_GrayWorld(raw32, gain_R, gain_G, gain_B);
-            if (ec == ISP::ErrCode::Ok) {
+            if (ec == ISP_ErrCode::OK) {
                 // 套用 RBG Gain 
                 ec = ISP::applyAWBGain(raw32, height, width, gain_R, gain_G, gain_B);
-                if (ec != ISP::ErrCode::Ok) {
+                if (ec != ISP_ErrCode::OK) {
                     std::cerr << "applyAWBGain failed with ErrCode=" << static_cast<int>(ec) << std::endl;
                     return ec;
                 }
@@ -1775,13 +1775,13 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
         }
         break;
 
-        case ISP::AWB_Method::WhitePoint:
+        case ISP_AWB_Method::WhitePoint:
         {
             ec = ISP::calAWBGain_WhitePatch(raw32, gain_R, gain_G, gain_B);
-            if (ec == ISP::ErrCode::Ok) {
+            if (ec == ISP_ErrCode::OK) {
                 // 套用 RBG Gain 
                 ec = ISP::applyAWBGain(raw32, height, width, gain_R, gain_G, gain_B);
-                if (ec != ISP::ErrCode::Ok)
+                if (ec != ISP_ErrCode::OK)
                 {
                     std::cerr << "applyAWBGain failed with ErrCode=" << static_cast<int>(ec) << std::endl;
                     return ec;
@@ -1801,11 +1801,11 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
     
 
     //......................................................................................................//
-    if (ISP::bool_params["DoNormalize"] && !raw32.empty())
+    if (getParamBool(ISP_BoolParamKey::DO_NORMALIZE) && !raw32.empty())
     {
         CpuStageTimer t;
         ec = ISP::normalizeExposureByP50_RGGB(raw32, Norm_Target);
-        if (ec != ISP::ErrCode::Ok) {
+        if (ec != ISP_ErrCode::OK) {
             std::cerr << "calExposureGainByP50_RGGB failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return ec;
         }
@@ -1814,40 +1814,40 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
     
     //......................................................................................................//
 
-    if (ISP::bool_params["DoDenoise"] && !raw32.empty())
+    if (getParamBool(ISP_BoolParamKey::DO_DENOISE) && !raw32.empty())
     {
         CpuStageTimer t;
-        ISP::Denoise_Method Method = getParamDenoise();
+        ISP_Denoise_Method Method = getParamDenoise();
         switch (Method)
         {
-        case ISP::Denoise_Method::Default:
+        case ISP_Denoise_Method::Denoise_Default:
         {
             ec = ISP::Denoise_Bilateral(raw32);
-            if (ec != ISP::ErrCode::Ok) {
+            if (ec != ISP_ErrCode::OK) {
                 std::cerr << "Denoise failed with ErrCode=" << static_cast<int>(ec) << std::endl;
                 return ec;
             }
         }
         break;
-        case ISP::Denoise_Method::AI_ONNX:
+        case ISP_Denoise_Method::AI_ONNX:
         {
             // 使用標準 C++ 字串拼接，並檢查檔案是否存在
             std::ifstream mf(modelPath.c_str());
             if (!mf.good()) {
                 std::cerr << "AI model not found: " << modelPath << std::endl;
-                return ISP::ErrCode::InvalidInput;
+                return ISP_ErrCode::InvalidInput;
             }
             mf.close();
 
             ec = ISP::aiDenoiseWithModel(raw32, modelPath.c_str());
-            if (ec != ISP::ErrCode::Ok) {
+            if (ec != ISP_ErrCode::OK) {
                 std::cerr << "Denoise failed with ErrCode=" << static_cast<int>(ec) << std::endl;
                 return ec;
             }
         }
         break;
         #if defined(ENABLE_TENSORRT)
-        case ISP::Denoise_Method::AI_TensorRT:
+        case ISP_Denoise_Method::AI_TensorRT:
             ec = ISP::aiDenoiseWithEngine(raw32, modelPath.c_str()); // 若已先呼叫 setAiDenoiseEngine；若傳入的是 .engine 路徑則改用 aiDenoiseWithEngine
             break;
         #endif
@@ -1858,11 +1858,11 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
     //......................................................................................................//
 
     // 去馬賽克 (Demosaic)
-    if (ISP::bool_params["DoDemosaic"] && !raw32.empty())
+    if (getParamBool(ISP_BoolParamKey::DO_DEMOSAIC) && !raw32.empty())
     {
         CpuStageTimer t;
         ec = ISP::demosaic(raw32, bgr32);
-        if (ec != ISP::ErrCode::Ok) {
+        if (ec != ISP_ErrCode::OK) {
             std::cerr << "Demosaic failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return ec;
         }
@@ -1874,11 +1874,11 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
 
 
     // 色彩校正
-    if (ISP::bool_params["DoCCM"] && !bgr32.empty())
+    if (getParamBool(ISP_BoolParamKey::DO_CCM) && !bgr32.empty())
     {
         CpuStageTimer t;
         ec = ISP::colorCorrection(bgr32, cam_rgb);
-        if (ec != ISP::ErrCode::Ok) {
+        if (ec != ISP_ErrCode::OK) {
             std::cerr << "Color correction failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return ec;
         }
@@ -1889,11 +1889,11 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
 
 
     // 色調映射
-    if (ISP::bool_params["DoGamma"] && !bgr32.empty())
+    if (getParamBool(ISP_BoolParamKey::DO_GAMMA) && !bgr32.empty())
     {
         CpuStageTimer t;
         ec = ISP::gammaCorrection(bgr32, 2.2f);
-        if (ec != ISP::ErrCode::Ok) {
+        if (ec != ISP_ErrCode::OK) {
             std::cerr << "gammaCorrection failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return ec;
         }
@@ -1903,11 +1903,11 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
     //......................................................................................................//
 
     // 銳化
-    if (ISP::bool_params["DoSharpen"] && !bgr32.empty())
+    if (getParamBool(ISP_BoolParamKey::DO_SHARPEN) && !bgr32.empty())
     {
         CpuStageTimer t;
         ec = ISP::sharpening(bgr32, 0.5);
-        if (ec != ISP::ErrCode::Ok) {
+        if (ec != ISP_ErrCode::OK) {
             std::cerr << "sharpening failed with ErrCode=" << static_cast<int>(ec) << std::endl;
             return ec;
         }
@@ -1918,7 +1918,7 @@ ISP::ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, cons
 
     timings.total_ms = t_total.elapsed_ms();
     *out_timings = timings;
-    return ISP::ErrCode::Ok;
+    return ISP_ErrCode::OK;
 }
 
 

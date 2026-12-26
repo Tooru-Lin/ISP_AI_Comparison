@@ -9,6 +9,7 @@
 #include <opencv2/opencv.hpp>
 #include <iostream>
 #include <cstring>
+#include "isp_types.h"
 // ========================================
 // ���� ISP ��� (²�檺��ҼҦ�)
 // ========================================
@@ -94,27 +95,6 @@ ISP* get_isp_instance(ISP_Context* ctx) {
     return reinterpret_cast<ISP*>(ctx->isp_instance);
 }
 
-ISP::AWB_Method to_cpp_awb_method(ISP_AWB_Method method) {
-    switch (method) {
-    case ISP_AWB_Default:    return ISP::AWB_Method::Default;
-    case ISP_AWB_GrayWorld:  return ISP::AWB_Method::GrayWorld;
-    case ISP_AWB_WhitePoint: return ISP::AWB_Method::WhitePoint;
-    default:
-        throw std::invalid_argument("Invalid ISP_AWB_Method");
-    }
-}
-
-ISP::Denoise_Method to_cpp_denoise_method(ISP_Denoise_Method method) {
-    switch (method) {
-    case ISP_Denoise_Default: return ISP::Denoise_Method::Default;
-    case ISP_Denoise_AI:      return ISP::Denoise_Method::AI_ONNX;
-#if defined(ENABLE_TENSORRT)
-    case ISP_Denoise_AI_TensorRT: return ISP::Denoise_Method::AI_TensorRT;
-#endif
-    default:
-        throw std::invalid_argument("Invalid ISP_Denoise_Method");
-    }
-}
 // ========================================
 // �ͩR�g���޲z��ƹ�{
 // ========================================
@@ -146,30 +126,78 @@ void ISP_Destroy(ISP_Context* ctx) {
     }
 }
 
+bool is_valid_bool_param_key(ISP_BoolParamKey key) noexcept {
+    switch (key) {
+    case DO_WBL:
+    case DO_AWB:
+    case DO_NORMALIZE:
+    case DO_DENOISE:
+    case DO_DEMOSAIC:
+    case DO_CCM:
+    case DO_GAMMA:
+    case DO_SHARPEN:
+        return true;
+    case COUNT:
+    default:
+        return false;
+    }
+}
 
+bool is_valid_awb_method(ISP_AWB_Method method) noexcept {
+    switch (method) {
+    case AWB_Default:
+    case GrayWorld:
+    case WhitePoint:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool is_valid_denoise_method(ISP_Denoise_Method method) noexcept {
+    switch (method) {
+    case Denoise_Default:
+    case AI_ONNX:
+        return true;
+    case AI_TensorRT:
+#if defined(ENABLE_TENSORRT)
+        return true;
+#else
+        return false;
+#endif
+    default:
+        return false;
+    }
+}
 
 // ========================================
 // �Ѽƾާ@��ƹ�{
 // ========================================
 
-ISP_ErrCode ISP_SetParamBool(ISP_Context* ctx, const char* key, bool value) {
+ISP_ErrCode ISP_SetParamBool(ISP_Context* ctx, ISP_BoolParamKey key, bool value) {
     try {
         ISP* isp = get_isp_instance(ctx);
-        if (isp == nullptr || key == nullptr || key[0] == '\0') {
-            return ISP_InvalidInput;
+        if (isp == nullptr) {
+            return ISP_ErrCode::InvalidInput;
         }
 
-        ISP::ErrCode ec = isp->setParamBool(std::string(key), value);
-        return static_cast<ISP_ErrCode>(ec);
+        return static_cast<ISP_ErrCode>(isp->setParamBool(key, value));
+
+        if (!is_valid_bool_param_key(key)) {
+            std::cerr << "Invalid ISP_BoolParamKey in ISP_SetParamBool: "
+                << static_cast<int>(key) << std::endl;
+            return ISP_ErrCode::InvalidInput;
+        }
+
+        return isp->setParamBool(key, value);
     }
     catch (const std::invalid_argument& ex) {
-        std::cerr << "Invalid argument in ISP_SetParamBool (" << (key ? key : "")
-            << "): " << ex.what() << std::endl;
-        return ISP_InvalidInput;
+        std::cerr << "Invalid argument in ISP_SetParamBoolByKey: " << ex.what() << std::endl;
+        return ISP_ErrCode::InvalidInput;
     }
     catch (const std::exception& ex) {
-        std::cerr << "Exception in ISP_SetParamBool: " << ex.what() << std::endl;
-        return ISP_Exception;
+        std::cerr << "Exception in ISP_SetParamBoolByKey: " << ex.what() << std::endl;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -177,19 +205,24 @@ ISP_ErrCode ISP_SetParamAWB(ISP_Context* ctx, ISP_AWB_Method method) {
     try {
         ISP* isp = get_isp_instance(ctx);
         if (isp == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
-        ISP::ErrCode ec = isp->setParamAWB(to_cpp_awb_method(method));
-        return static_cast<ISP_ErrCode>(ec);
+        if (!is_valid_awb_method(method)) {
+            std::cerr << "Invalid ISP_AWB_Method in ISP_SetParamAWB: "
+                << static_cast<int>(method) << std::endl;
+            return ISP_ErrCode::InvalidInput;
+        }
+
+        return static_cast<ISP_ErrCode>(isp->setParamAWB(method));
     }
     catch (const std::invalid_argument& ex) {
         std::cerr << "Invalid argument in ISP_SetParamAWB: " << ex.what() << std::endl;
-        return ISP_InvalidInput;
+        return ISP_ErrCode::InvalidInput;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_SetParamAWB: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -197,19 +230,24 @@ ISP_ErrCode ISP_SetParamDenoise(ISP_Context* ctx, ISP_Denoise_Method method) {
     try {
         ISP* isp = get_isp_instance(ctx);
         if (isp == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
-        ISP::ErrCode ec = isp->setParamDenoise(to_cpp_denoise_method(method));
-        return static_cast<ISP_ErrCode>(ec);
+        if (!is_valid_denoise_method(method)) {
+            std::cerr << "Invalid ISP_Denoise_Method in ISP_SetParamDenoise: "
+                << static_cast<int>(method) << std::endl;
+            return ISP_ErrCode::InvalidInput;
+        }
+
+        return static_cast<ISP_ErrCode>(isp->setParamDenoise(method));
     }
     catch (const std::invalid_argument& ex) {
         std::cerr << "Invalid argument in ISP_SetParamDenoise: " << ex.what() << std::endl;
-        return ISP_InvalidInput;
+        return ISP_ErrCode::InvalidInput;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_SetParamDenoise: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -229,7 +267,7 @@ ISP_ErrCode ISP_LoadRawWithLibRaw(
     ISP_Mat* raw32) {
     try {
         if (ctx == nullptr || filename == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
@@ -238,14 +276,14 @@ ISP_ErrCode ISP_LoadRawWithLibRaw(
         std::vector<float> cam_mul_vec;
         cv::Mat cam_rgb_mat, raw32_mat;
 
-        ISP::ErrCode ec = isp->loadRawWithLibRaw(
+        ISP_ErrCode ec = isp->loadRawWithLibRaw(
             filename,
             w, h, b, wh,
             cam_mul_vec,
             cam_rgb_mat, 
             raw32_mat);
 
-        if (ec != ISP::ErrCode::Ok) {
+        if (ec != ISP_ErrCode::OK) {
             return static_cast<ISP_ErrCode>(ec);
         }
 
@@ -264,11 +302,11 @@ ISP_ErrCode ISP_LoadRawWithLibRaw(
         fill_isp_mat_from_cvmat(cam_rgb_mat, cam_rgb);
         fill_isp_mat_from_cvmat(raw32_mat, raw32);
 
-        return ISP_OK;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_LoadRawWithLibRaw: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -279,13 +317,13 @@ ISP_ErrCode ISP_BlackAndWhiteLevelCorrection(
     float white_level) {
     try {
         if (ctx == nullptr || raw == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
 
-        ISP::ErrCode ec = isp->blackAndWhiteLevelCorrection(raw_mat, black_level, white_level);
+        ISP_ErrCode ec = isp->blackAndWhiteLevelCorrection(raw_mat, black_level, white_level);
 
         // �ƻs�ק�^ ISP_Mat
         memcpy(raw->data, raw_mat.data, raw->step * raw->rows);
@@ -294,7 +332,7 @@ ISP_ErrCode ISP_BlackAndWhiteLevelCorrection(
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_BlackAndWhiteLevelCorrection: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -306,21 +344,21 @@ ISP_ErrCode ISP_Denoise_Bilateral(
     float sigmaSpace) {
     try {
         if (ctx == nullptr || raw == nullptr || raw->data == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
         if (raw->rows <= 0 || raw->cols <= 0 || raw->step <= 0) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         if (isp == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
-        ISP::ErrCode ec = isp->Denoise_Bilateral(raw_mat, sigmaColor, sigmaSpace);
+        ISP_ErrCode ec = isp->Denoise_Bilateral(raw_mat, sigmaColor, sigmaSpace);
 
-        if (ec == ISP::ErrCode::Ok && raw_mat.data != nullptr && raw_mat.data != raw->data) {
+        if (ec == ISP_ErrCode::OK && raw_mat.data != nullptr && raw_mat.data != raw->data) {
             size_t copy_bytes = static_cast<size_t>(raw->step) * static_cast<size_t>(raw->rows);
             size_t mat_bytes = raw_mat.step * static_cast<size_t>(raw_mat.rows);
             if (mat_bytes >= copy_bytes) {
@@ -332,7 +370,7 @@ ISP_ErrCode ISP_Denoise_Bilateral(
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_Denoise_Bilateral: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -343,22 +381,22 @@ ISP_ErrCode ISP_Demosaic(
     ISP_Mat* out_bgr32) {
     try {
         if (ctx == nullptr || raw == nullptr || out_bgr32 == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         if (isp == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
         cv::Mat out_mat;
 
-        ISP::ErrCode ec = isp->demosaic(raw_mat, out_mat);
+        ISP_ErrCode ec = isp->demosaic(raw_mat, out_mat);
 
-        if (ec == ISP::ErrCode::Ok) {
+        if (ec == ISP_ErrCode::OK) {
             if (!fill_isp_mat_from_cvmat(out_mat, out_bgr32)) {
-                return ISP_Exception;
+                return ISP_ErrCode::Exception;
             }
         }
 
@@ -366,7 +404,7 @@ ISP_ErrCode ISP_Demosaic(
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_Demosaic: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -376,24 +414,24 @@ ISP_ErrCode ISP_ColorCorrection(
     ISP_Mat* ccm) {
     try {
         if (ctx == nullptr || img == nullptr || ccm == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = get_isp_instance(ctx);
         if (isp == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         cv::Mat img_mat = isp_mat_to_cvmat(img);
         cv::Mat ccm_mat = isp_mat_to_cvmat(ccm);
         if (img_mat.empty() || ccm_mat.empty()) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
-        ISP::ErrCode ec = isp->colorCorrection(img_mat, ccm_mat);
+        ISP_ErrCode ec = isp->colorCorrection(img_mat, ccm_mat);
 
         
-        if (ec == ISP::ErrCode::Ok) {
+        if (ec == ISP_ErrCode::OK) {
             // �Y colorCorrection �O��a�ק� img_mat�A�u�P�B metadata�A���мg img->data
             set_isp_mat_metadata(img, img_mat);
         }
@@ -402,7 +440,7 @@ ISP_ErrCode ISP_ColorCorrection(
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_ColorCorrection: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -412,14 +450,14 @@ ISP_ErrCode ISP_ApplyPreMul(
     const float* pre_mul) {
     try {
         if (ctx == nullptr || img == nullptr || pre_mul == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         cv::Mat img_mat = isp_mat_to_cvmat(img);
 
         std::vector<float> pre_mul_vec(pre_mul, pre_mul + 3);
-        ISP::ErrCode ec = isp->applyPreMul(img_mat, pre_mul_vec);
+        ISP_ErrCode ec = isp->applyPreMul(img_mat, pre_mul_vec);
 
         // �ƻs�ק�^ ISP_Mat
         memcpy(img->data, img_mat.data, img->step * img->rows);
@@ -428,7 +466,7 @@ ISP_ErrCode ISP_ApplyPreMul(
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_ApplyPreMul: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -440,19 +478,19 @@ ISP_ErrCode ISP_CalAWBGain_GrayWorld(
     double* gain_B) {
     try {
         if (ctx == nullptr || img == nullptr || gain_R == nullptr || gain_G == nullptr || gain_B == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         cv::Mat img_mat = isp_mat_to_cvmat(img);
 
-        ISP::ErrCode ec = isp->calAWBGain_GrayWorld(img_mat, *gain_R, *gain_G, *gain_B);
+        ISP_ErrCode ec = isp->calAWBGain_GrayWorld(img_mat, *gain_R, *gain_G, *gain_B);
 
         return static_cast<ISP_ErrCode>(ec);
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_CalAWBGain_GrayWorld: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -464,19 +502,19 @@ ISP_ErrCode ISP_CalAWBGain_WhitePatch(
     double* gain_B) {
     try {
         if (ctx == nullptr || img == nullptr || gain_R == nullptr || gain_G == nullptr || gain_B == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         cv::Mat img_mat = isp_mat_to_cvmat(img);
 
-        ISP::ErrCode ec = isp->calAWBGain_WhitePatch(img_mat, *gain_R, *gain_G, *gain_B);
+        ISP_ErrCode ec = isp->calAWBGain_WhitePatch(img_mat, *gain_R, *gain_G, *gain_B);
 
         return static_cast<ISP_ErrCode>(ec);
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_CalAWBGain_WhitePatch: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -490,13 +528,13 @@ ISP_ErrCode ISP_ApplyAWBGain(
     double gainB) {
     try {
         if (ctx == nullptr || raw == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
 
-        ISP::ErrCode ec = isp->applyAWBGain(raw_mat, height, width, gainR, gainG, gainB);
+        ISP_ErrCode ec = isp->applyAWBGain(raw_mat, height, width, gainR, gainG, gainB);
 
         // �ƻs�ק�^ ISP_Mat
         memcpy(raw->data, raw_mat.data, raw->step * raw->rows);
@@ -505,7 +543,7 @@ ISP_ErrCode ISP_ApplyAWBGain(
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_ApplyAWBGain: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -515,13 +553,13 @@ ISP_ErrCode ISP_NormalizeExposureByP50_RGGB(
     float Target_P50) {
     try {
         if (ctx == nullptr || raw == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
 
-        ISP::ErrCode ec = isp->normalizeExposureByP50_RGGB(raw_mat, Target_P50);
+        ISP_ErrCode ec = isp->normalizeExposureByP50_RGGB(raw_mat, Target_P50);
 
         // �ƻs�ק�^ ISP_Mat
         memcpy(raw->data, raw_mat.data, raw->step * raw->rows);
@@ -530,7 +568,7 @@ ISP_ErrCode ISP_NormalizeExposureByP50_RGGB(
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_NormalizeExposureByP50_RGGB: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -542,13 +580,13 @@ ISP_ErrCode ISP_GammaCorrection(
     float gamma) {
     try {
         if (ctx == nullptr || img == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         cv::Mat img_mat = isp_mat_to_cvmat(img);
 
-        ISP::ErrCode ec = isp->gammaCorrection(img_mat, gamma);
+        ISP_ErrCode ec = isp->gammaCorrection(img_mat, gamma);
 
         // �ƻs�ק�^ ISP_Mat
         memcpy(img->data, img_mat.data, img->step * img->rows);
@@ -557,7 +595,7 @@ ISP_ErrCode ISP_GammaCorrection(
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_ApplyToneMapping: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -567,13 +605,13 @@ ISP_ErrCode ISP_Sharpening(
     double sharpening_level) {
     try {
         if (ctx == nullptr || img == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         cv::Mat img_mat = isp_mat_to_cvmat(img);
 
-        ISP::ErrCode ec = isp->sharpening(img_mat, sharpening_level);
+        ISP_ErrCode ec = isp->sharpening(img_mat, sharpening_level);
 
         // �ƻs�ק�^ ISP_Mat
         memcpy(img->data, img_mat.data, img->step * img->rows);
@@ -582,7 +620,7 @@ ISP_ErrCode ISP_Sharpening(
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_Sharpening: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -594,19 +632,19 @@ ISP_ErrCode ISP_ShowPreview(
     int auto_contrast) {
     try {
         if (ctx == nullptr || img == nullptr || title == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
         cv::Mat img_mat = isp_mat_to_cvmat(img);
 
-        ISP::ErrCode ec = isp->showPreview(img_mat, title, scale, auto_contrast != 0);
+        ISP_ErrCode ec = isp->showPreview(img_mat, title, scale, auto_contrast != 0);
 
         return static_cast<ISP_ErrCode>(ec);
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_ShowPreview: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -732,9 +770,9 @@ static ISP_Mat MatrixMultiply(const ISP_Mat& mat1, const ISP_Mat& mat2)
 // ��X�ѼơG
 //   - out_ccm: �p�⵲�G�� CCM �x�} (3x3)
 // �^�ǡG
-//   - ISP_OK ���\
-//   - ISP_InvalidInput ��J�L��
-//   - ISP_Exception �ҥ~�o��
+//   - ISP_ErrCode::OK ���\
+//   - ISP_ErrCode::InvalidInput ��J�L��
+//   - ISP_ErrCode::Exception �ҥ~�o��
 // ========================================
 ISP_ErrCode ISP_CalculateCCM(
     ISP_Mat* xyz_srgb,
@@ -746,20 +784,20 @@ ISP_ErrCode ISP_CalculateCCM(
         // ���b�ˬd
         if (xyz_srgb == nullptr || cam_xyz == nullptr || out_ccm == nullptr)
         {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         // �ˬd�x�}���ĩ�
         if (xyz_srgb->data == nullptr || cam_xyz->data == nullptr)
         {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         if (xyz_srgb->rows != 3 || xyz_srgb->cols != 3 ||
             cam_xyz->rows != 3 || cam_xyz->cols != 3)
         {
             std::cerr << "Invalid matrix dimensions for CCM calculation" << std::endl;
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         // ����x�}���k
@@ -768,18 +806,18 @@ ISP_ErrCode ISP_CalculateCCM(
         if (result.data == nullptr)
         {
             std::cerr << "CCM calculation failed" << std::endl;
-            return ISP_Exception;
+            return ISP_ErrCode::Exception;
         }
 
         // �ƻs���G���X�Ѽ�
         *out_ccm = result;
 
-        return ISP_OK;
+        return ISP_ErrCode::OK;
     }
     catch (const std::exception& ex)
     {
         std::cerr << "Exception in ISP_CalculateCCM: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -801,18 +839,18 @@ ISP_ErrCode ISP_AiDenoiseWithModel(
     ISP_Mat* raw,
     const char* modelPath)
 {
-    if (!ctx || !raw || !modelPath) return ISP_InvalidInput;
+    if (!ctx || !raw || !modelPath) return ISP_ErrCode::InvalidInput;
     try {
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
-        if (!isp) return ISP_InvalidInput;
+        if (!isp) return ISP_ErrCode::InvalidInput;
 
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
-        if (raw_mat.empty()) return ISP_InvalidInput;
+        if (raw_mat.empty()) return ISP_ErrCode::InvalidInput;
 
         const unsigned char* old_data = raw->data;
 
         auto ec = isp->aiDenoiseWithModel(raw_mat, modelPath);
-        if (ec != ISP::ErrCode::Ok) return static_cast<ISP_ErrCode>(ec);
+        if (ec != ISP_ErrCode::OK) return static_cast<ISP_ErrCode>(ec);
 
         if (raw_mat.data == old_data) {
             // ��a�ק�G�O�d����СA�ȧ�s����T
@@ -825,42 +863,42 @@ ISP_ErrCode ISP_AiDenoiseWithModel(
                 raw->data = nullptr;
             }
             if (!fill_isp_mat_from_cvmat(raw_mat, raw)) {
-                return ISP_Exception;
+                return ISP_ErrCode::Exception;
             }
         }
 
-        return ISP_OK;
+        return ISP_ErrCode::OK;
     }
-    catch (...) { return ISP_Exception; }
+    catch (...) { return ISP_ErrCode::Exception; }
 }
 
 
 ISP_ErrCode ISP_SetAiDenoiseModel(ISP_Context* ctx, const char* modelPath)
 {
-    if (!ctx || !modelPath) return ISP_InvalidInput;
+    if (!ctx || !modelPath) return ISP_ErrCode::InvalidInput;
     try {
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
-        if (!isp) return ISP_InvalidInput;
+        if (!isp) return ISP_ErrCode::InvalidInput;
         return static_cast<ISP_ErrCode>(isp->setAiDenoiseModel(modelPath));
     }
-    catch (...) { return ISP_Exception; }
+    catch (...) { return ISP_ErrCode::Exception; }
 }
 
 
 ISP_ErrCode ISP_AiDenoise(ISP_Context* ctx, ISP_Mat* raw)
 {
-    if (!ctx || !raw) return ISP_InvalidInput;
+    if (!ctx || !raw) return ISP_ErrCode::InvalidInput;
     try {
         ISP* isp = reinterpret_cast<ISP*>(ctx->isp_instance);
-        if (!isp) return ISP_InvalidInput;
+        if (!isp) return ISP_ErrCode::InvalidInput;
 
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
-        if (raw_mat.empty()) return ISP_InvalidInput;
+        if (raw_mat.empty()) return ISP_ErrCode::InvalidInput;
 
         const unsigned char* old_data = raw->data;
 
         auto ec = isp->aiDenoise(raw_mat);
-        if (ec != ISP::ErrCode::Ok) return static_cast<ISP_ErrCode>(ec);
+        if (ec != ISP_ErrCode::OK) return static_cast<ISP_ErrCode>(ec);
 
         if (raw_mat.data == old_data) {
             set_isp_mat_metadata(raw, raw_mat);
@@ -871,13 +909,13 @@ ISP_ErrCode ISP_AiDenoise(ISP_Context* ctx, ISP_Mat* raw)
                 raw->data = nullptr;
             }
             if (!fill_isp_mat_from_cvmat(raw_mat, raw)) {
-                return ISP_Exception;
+                return ISP_ErrCode::Exception;
             }
         }
 
-        return ISP_OK;
+        return ISP_ErrCode::OK;
     }
-    catch (...) { return ISP_Exception; }
+    catch (...) { return ISP_ErrCode::Exception; }
 }
 
 
@@ -891,31 +929,31 @@ ISP_ErrCode ISP_Measure(
     const int black,
     const int white,
     const float Norm_Target,
-    const float cam_mul[3],
+    const float* cam_mul,
     ISP_Mat* ccm,
     const char* modelPath,
-    IspStageTimingsMs* out_timings
+    ISP_StageTimingsMs* out_timings
     ) {
     try {
         if (ctx == nullptr || raw == nullptr || out_bgr32 == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
         if (width <= 0 || height <= 0 || black < 0 || white <= black) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
         if (cam_mul == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
         std::vector<float> cam_mul_vec(cam_mul, cam_mul + 3);
         
         ISP* isp = get_isp_instance(ctx);
         if (isp == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
         if (raw_mat.empty()) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
 
@@ -926,16 +964,16 @@ ISP_ErrCode ISP_Measure(
             ccm_mat = isp_mat_to_cvmat(ccm);
         }
 
-        IspStageTimingsMs cpp_timings{};
-        ISP::ErrCode ec = isp->measure(
+        ISP_StageTimingsMs cpp_timings{};
+        ISP_ErrCode ec = isp->measure(
             raw_mat, out_mat, height, width, black, white, Norm_Target,
             cam_mul_vec, ccm_mat, modelPath, &cpp_timings
         );
 
-        if (ec != ISP::ErrCode::Ok) {
+        if (ec != ISP_ErrCode::OK) {
             return static_cast<ISP_ErrCode>(ec);
         }
-        if (ec == ISP::ErrCode::Ok) {
+        if (ec == ISP_ErrCode::OK) {
             if (!out_mat.empty()) {
                 // �� out_mat ��ڲ`�רM�w�O�_���W 255.0
                 if (out_mat.depth() == CV_32F || out_mat.depth() == CV_64F) {
@@ -946,10 +984,10 @@ ISP_ErrCode ISP_Measure(
                 }
             }
             if (!fill_isp_mat_from_cvmat(out_u8, out_bgr32)) {
-                return ISP_Exception;
+                return ISP_ErrCode::Exception;
             }
         }
-        if (ec == ISP::ErrCode::Ok && out_timings != nullptr) {
+        if (ec == ISP_ErrCode::OK && out_timings != nullptr) {
             out_timings->h2d_or_pack = cpp_timings.h2d_or_pack;
             out_timings->wbl = cpp_timings.wbl;
             out_timings->awb = cpp_timings.awb;
@@ -966,7 +1004,7 @@ ISP_ErrCode ISP_Measure(
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_Measure: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
 
@@ -986,24 +1024,24 @@ ISP_ErrCode ISP_Measure_GPU(
     ) {
     try {
         if (ctx == nullptr || raw == nullptr || out_bgr32 == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
         if (width <= 0 || height <= 0 || black < 0 || white <= black) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
         if (cam_mul == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
         std::vector<float> cam_mul_vec(cam_mul, cam_mul + 3);
 
         ISP* isp = get_isp_instance(ctx);
         if (isp == nullptr) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
         cv::Mat raw_mat = isp_mat_to_cvmat(raw);
         if (raw_mat.empty()) {
-            return ISP_InvalidInput;
+            return ISP_ErrCode::InvalidInput;
         }
 
 
@@ -1014,16 +1052,16 @@ ISP_ErrCode ISP_Measure_GPU(
             ccm_mat = isp_mat_to_cvmat(ccm);
         }
 
-        IspStageTimingsMs cpp_timings{};
-        ISP::ErrCode ec = isp->measure_gpu_path(
+        ISP_StageTimingsMs cpp_timings{};
+        ISP_ErrCode ec = isp->measure_gpu_path(
             raw_mat, out_mat, height, width, black, white, Norm_Target,
             cam_mul_vec, ccm_mat, modelPath, &cpp_timings
         );
 
-        if (ec != ISP::ErrCode::Ok) {
+        if (ec != ISP_ErrCode::OK) {
             return static_cast<ISP_ErrCode>(ec);
         }
-        if (ec == ISP::ErrCode::Ok) {
+        if (ec == ISP_ErrCode::OK) {
             if (!out_mat.empty()) {
                 // �� out_mat ��ڲ`�רM�w�O�_���W 255.0
                 if (out_mat.depth() == CV_32F || out_mat.depth() == CV_64F) {
@@ -1034,10 +1072,10 @@ ISP_ErrCode ISP_Measure_GPU(
                 }
             }
             if (!fill_isp_mat_from_cvmat(out_u8, out_bgr32)) {
-                return ISP_Exception;
+                return ISP_ErrCode::Exception;
             }
         }
-        if (ec == ISP::ErrCode::Ok && out_timings != nullptr) {
+        if (ec == ISP_ErrCode::OK && out_timings != nullptr) {
             out_timings->h2d_or_pack = cpp_timings.h2d_or_pack;
             out_timings->wbl = cpp_timings.wbl;
             out_timings->awb = cpp_timings.awb;
@@ -1054,6 +1092,6 @@ ISP_ErrCode ISP_Measure_GPU(
     }
     catch (const std::exception& ex) {
         std::cerr << "Exception in ISP_Measure: " << ex.what() << std::endl;
-        return ISP_Exception;
+        return ISP_ErrCode::Exception;
     }
 }
