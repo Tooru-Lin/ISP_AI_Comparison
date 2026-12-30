@@ -35,6 +35,18 @@ namespace ISP_Comparison
             InitializePipelines();
             InitializeTimers();
 
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string lpipsPath = Path.Combine(baseDir, "models", "lpips_vgg.onnx");
+            string distsPath = Path.Combine(baseDir, "models", "dists.onnx");
+
+            Analysis.InitializeVisualMetrics(
+                lpipsOnnxPath: File.Exists(lpipsPath) ? lpipsPath : null,
+                distsOnnxPath: File.Exists(distsPath) ? distsPath : null,
+                targetWidth: 512,
+                targetHeight: 512,
+                useCuda: true,
+                gpuDeviceId: 0);
+
             mController1 = new Controller();
             mController2 = new Controller();
 
@@ -102,29 +114,21 @@ namespace ISP_Comparison
 
             // bind UI selections to pipeline options (加入 null 安全處理)
             cbBWLevel1.SelectedIndexChanged += (s, e) => isp1.SetOption("Black & White Level", cbBWLevel1.SelectedItem?.ToString() ?? "None");
-            cbLensShading1.SelectedIndexChanged += (s, e) => isp1.SetOption("Lens Shading", cbLensShading1.SelectedItem?.ToString() ?? "None");
-            cbBadPixel1.SelectedIndexChanged += (s, e) => isp1.SetOption("Bad Pixel Correction", cbBadPixel1.SelectedItem?.ToString() ?? "None");
-            cbLinearity1.SelectedIndexChanged += (s, e) => isp1.SetOption("Linearity Correction", cbLinearity1.SelectedItem?.ToString() ?? "None");
             cbDemosaic1.SelectedIndexChanged += (s, e) => isp1.SetOption("Demosaic", cbDemosaic1.SelectedItem?.ToString() ?? "None");
             cbAWB1.SelectedIndexChanged += (s, e) => isp1.SetOption("Auto White Balance", cbAWB1.SelectedItem?.ToString() ?? "None");
             cbCCM1.SelectedIndexChanged += (s, e) => isp1.SetOption("Color Correction Matrix", cbCCM1.SelectedItem?.ToString() ?? "None");
             cbDenoise1.SelectedIndexChanged += (s, e) => isp1.SetOption("Noise Reduction", cbDenoise1.SelectedItem?.ToString() ?? "None");
             cbTone1.SelectedIndexChanged += (s, e) => isp1.SetOption("Tone Mapping", cbTone1.SelectedItem?.ToString() ?? "None");
-            cbDistort1.SelectedIndexChanged += (s, e) => isp1.SetOption("Distortion Correction", cbDistort1.SelectedItem?.ToString() ?? "None");
             cbSharpen1.SelectedIndexChanged += (s, e) => isp1.SetOption("Sharpening", cbSharpen1.SelectedItem?.ToString() ?? "None");
             cbDenoise1.SelectedIndexChanged += (s, e) => isp1.SetOption("Denoise", cbDenoise1.SelectedItem?.ToString() ?? "None");
 
 
             cbBWLevel2.SelectedIndexChanged += (s, e) => isp2.SetOption("Black & White Level", cbBWLevel2.SelectedItem?.ToString() ?? "None");
-            cbLensShading2.SelectedIndexChanged += (s, e) => isp2.SetOption("Lens Shading", cbLensShading2.SelectedItem?.ToString() ?? "None");
-            cbBadPixel2.SelectedIndexChanged += (s, e) => isp2.SetOption("Bad Pixel Correction", cbBadPixel2.SelectedItem?.ToString() ?? "None");
-            cbLinearity2.SelectedIndexChanged += (s, e) => isp2.SetOption("Linearity Correction", cbLinearity2.SelectedItem?.ToString() ?? "None");
             cbDemosaic2.SelectedIndexChanged += (s, e) => isp2.SetOption("Demosaic", cbDemosaic2.SelectedItem?.ToString() ?? "None");
             cbAWB2.SelectedIndexChanged += (s, e) => isp2.SetOption("Auto White Balance", cbAWB2.SelectedItem?.ToString() ?? "None");
             cbCCM2.SelectedIndexChanged += (s, e) => isp2.SetOption("Color Correction Matrix", cbCCM2.SelectedItem?.ToString() ?? "None");
             cbDenoise2.SelectedIndexChanged += (s, e) => isp2.SetOption("Noise Reduction", cbDenoise2.SelectedItem?.ToString() ?? "None");
             cbTone2.SelectedIndexChanged += (s, e) => isp2.SetOption("Tone Mapping", cbTone2.SelectedItem?.ToString() ?? "None");
-            cbDistort2.SelectedIndexChanged += (s, e) => isp2.SetOption("Distortion Correction", cbDistort2.SelectedItem?.ToString() ?? "None");
             cbSharpen2.SelectedIndexChanged += (s, e) => isp2.SetOption("Sharpening", cbSharpen2.SelectedItem?.ToString() ?? "None");
         }
 
@@ -187,14 +191,23 @@ namespace ISP_Comparison
             }
         }
 
+        private static void ExtractMeasureOutputs(
+            Dictionary<string, object> outputs,
+            ref ISP_Mat? outputColor,
+            ref ISP_Mat? outputGrey)
+        {
+            if (outputs == null || outputs.Count == 0) return;
+            if (outputs.TryGetValue("Output_Color", out object oc) && oc is ISP_Mat ocmat) outputColor = ocmat;
+            if (outputs.TryGetValue("Output_Grey", out object ch) && ch is ISP_Mat chmat) outputGrey = chmat;
+        }
 
         private void BtnMeasure1_Click(object sender, EventArgs e)
         {
             if (!EnsureImageLoaded()) return;
-
-            Dictionary<string, object> outputs = null;
             ISP_Mat? outputColor = null;
             ISP_Mat? outputGrey = null;
+            Dictionary<string, object> outputs = null;
+
             try
             {
                 var inputs = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
@@ -206,7 +219,14 @@ namespace ISP_Comparison
 
                 if (mController1 == null) mController1 = new Controller();
 
-                mController1.Measure(inputs, out outputs);
+                if (ckb_Metrics.Checked)
+                {
+                    RunMeasureWithGt(mController1, inputs, out outputs);
+                }
+                else
+                {
+                    mController1.Measure(inputs, out outputs);
+                }
 
                 // 取回 Output_Color / Output_Grey (channel)
 
@@ -218,7 +238,15 @@ namespace ISP_Comparison
                     // 若有 timings 則顯示（非同步安全：timings 是呼叫端 snapshot）
                     if (outputs.TryGetValue("Timings", out var t) && t is IspStageTimingsMs timings)
                         UpdateTimingLabels(timings, 1);
+
+                    lbl_DeltaE2000_Mean1.Text = "ΔE 2000 Mean: " + GetMetricText(outputs, "DeltaE2000_Mean", "F2");
+                    lblDeltaE2000_P95_1.Text = "ΔE 2000 P95: " + GetMetricText(outputs, "DeltaE2000_P95", "F2");
+                    lblLpips1.Text = "Lpips: " + GetMetricText(outputs, "LPIPS", "F4");
+                    lblDists1.Text = "Dists: " + GetMetricText(outputs, "DISTS", "F4");
                 }
+
+                
+
 
                 // 顯示影像
                 if (outputColor.HasValue && outputColor.Value.data != IntPtr.Zero)
@@ -240,9 +268,13 @@ namespace ISP_Comparison
             }
         }
 
+
         private void BtnMeasure2_Click(object sender, EventArgs e)
         {
             if (!EnsureImageLoaded()) return;
+            ISP_Mat? outputColor = null;
+            ISP_Mat? outputGrey = null;
+            Dictionary<string, object> outputs = null;
 
             try
             {
@@ -255,10 +287,14 @@ namespace ISP_Comparison
 
                 if (mController2 == null) mController2 = new Controller();
 
-                mController2.Measure(inputs, out Dictionary<string, object> outputs);
-
-                ISP_Mat outputColor = new ISP_Mat();
-                ISP_Mat outputGrey = new ISP_Mat();
+                if (ckb_Metrics.Checked)
+                {
+                    RunMeasureWithGt(mController2, inputs, out outputs);
+                }
+                else
+                {
+                    mController2.Measure(inputs, out outputs);
+                }
                 if (outputs != null)
                 {
                     if (outputs.TryGetValue("Output_Color", out var oc) && oc is ISP_Mat ocmat) outputColor = ocmat;
@@ -266,14 +302,20 @@ namespace ISP_Comparison
 
                     if (outputs.TryGetValue("Timings", out var t) && t is IspStageTimingsMs timings)
                         UpdateTimingLabels(timings, 2);
+
+                    lbl_DeltaE2000_Mean2.Text = "ΔE 2000 Mean: " + GetMetricText(outputs, "DeltaE2000_Mean", "F2");
+                    lblDeltaE2000_P95_2.Text = "ΔE 2000 P95: " +  GetMetricText(outputs, "DeltaE2000_P95", "F2");
+                    lblLpips2.Text = "Lpips: " + GetMetricText(outputs, "LPIPS", "F4");
+                    lblDists2.Text = "Dists: " + GetMetricText(outputs, "DISTS", "F4");
+
                 }
 
-                if (outputColor.data != IntPtr.Zero)
-                    viewer2.SetImage(Analysis.ToBitmap(outputColor));
-                else if (outputColor.channels == 3)
-                    viewer2.SetImage(ToBitmapSelectChannel(outputColor, 1, 1.0f));
-                else
-                    viewer2.SetImage(Analysis.ToBitmap(outputGrey));
+                if (outputColor.HasValue && outputColor.Value.data != IntPtr.Zero)
+                    viewer2.SetImage(Analysis.ToBitmap(outputColor.Value));
+                else if (outputColor.HasValue && outputColor.Value.channels == 4) // 若報錯，把 channels 改成實際欄位名
+                    viewer2.SetImage(ToBitmapSelectChannel(outputColor.Value, 1, 1.0f));
+                else if (outputGrey.HasValue && outputGrey.Value.data != IntPtr.Zero)
+                    viewer2.SetImage(Analysis.ToBitmap(outputGrey.Value));
             }
             catch (Exception ex)
             {
@@ -285,6 +327,71 @@ namespace ISP_Comparison
                 // 由 Controller 統一呼叫 wrapper 的 FreeISPMat
                 mController2?.ReleaseLastOutputs();
             }
+        }
+
+
+        private void RunMeasureWithGt(
+            Controller Controller,
+            Dictionary<string, object> inputs,
+            out Dictionary<string, object> outputs)
+        {
+            outputs = new Dictionary<string, object>();
+
+            string originalImagePath = null;
+            if (inputs != null && inputs.TryGetValue("ImagePath", out object pathObj))
+                originalImagePath = pathObj as string;
+
+            ISP_Mat? outputColor = null;
+            ISP_Mat? outputGrey = null;
+            Dictionary<string, object> shortOutputs;
+
+            // 1. 先跑原本的 short/低曝光影像
+            Controller.Measure(inputs, out shortOutputs);
+            ExtractMeasureOutputs(shortOutputs, ref outputColor, ref outputGrey);
+
+            if (shortOutputs != null)
+            {
+                foreach (KeyValuePair<string, object> kv in shortOutputs)
+                    outputs[kv.Key] = kv.Value;
+            }
+
+            if (!outputColor.HasValue || outputColor.Value.data == IntPtr.Zero)
+                return;
+
+            ISP_Mat outMat = outputColor.Value;
+
+            // 2. 用前 5 碼找 long 曝光檔，再送進同一套 Measure 取得 GT
+            string gtPath = Analysis.ResolveLongExposurePath(originalImagePath);
+            if (string.IsNullOrEmpty(gtPath) || !File.Exists(gtPath))
+                return;
+
+            Dictionary<string, object> gtInputs = new Dictionary<string, object>(inputs);
+            gtInputs["ImagePath"] = gtPath;
+
+            Dictionary<string, object> gtOutputs;
+            Controller.Measure(gtInputs, out gtOutputs);
+
+            ISP_Mat? gtColor = null;
+            ISP_Mat? gtGrey = null;
+            ExtractMeasureOutputs(gtOutputs, ref gtColor, ref gtGrey);
+
+            if (!gtColor.HasValue || gtColor.Value.data == IntPtr.Zero)
+                return;
+
+            ISP_Mat gtMat = gtColor.Value;
+            VisualSimilarityResult sim = Analysis.ComputeVisualSimilarity(in outMat, in gtMat, alignGain: true);
+
+            // 3. 把 GT 與量化指標寫進 outputs
+            outputs["GT_Color"] = gtMat;
+            if (gtGrey.HasValue)
+                outputs["GT_Grey"] = gtGrey.Value;
+            outputs["GT_Path"] = gtPath;
+
+            outputs["VisualSimilarity"] = sim;
+            outputs["DeltaE2000_Mean"] = sim.DeltaE2000Mean;
+            outputs["DeltaE2000_P95"] = sim.DeltaE2000P95;
+            outputs["LPIPS"] = sim.Lpips;
+            outputs["DISTS"] = sim.Dists;
         }
 
         /// <summary>
@@ -486,15 +593,6 @@ namespace ISP_Comparison
             RegisterEnumCombo(cbBWLevel1, PipelineKey.BlackWhiteLevel, typeof(enumBlackWhiteLevel));
             RegisterEnumCombo(cbBWLevel2, PipelineKey.BlackWhiteLevel, typeof(enumBlackWhiteLevel));
 
-            RegisterEnumCombo(cbLensShading1, PipelineKey.LensShading, typeof(enumLensShading));
-            RegisterEnumCombo(cbLensShading2, PipelineKey.LensShading, typeof(enumLensShading));
-
-            RegisterEnumCombo(cbBadPixel1, PipelineKey.BadPixelCorrection, typeof(enumBadPixelCorrection));
-            RegisterEnumCombo(cbBadPixel2, PipelineKey.BadPixelCorrection, typeof(enumBadPixelCorrection));
-
-            RegisterEnumCombo(cbLinearity1, PipelineKey.LinearityCorrection, typeof(enumLinearityCorrection));
-            RegisterEnumCombo(cbLinearity2, PipelineKey.LinearityCorrection, typeof(enumLinearityCorrection));
-
             RegisterEnumCombo(cbDemosaic1, PipelineKey.Demosaic, typeof(enumDemosaic));
             RegisterEnumCombo(cbDemosaic2, PipelineKey.Demosaic, typeof(enumDemosaic));
 
@@ -509,9 +607,6 @@ namespace ISP_Comparison
 
             RegisterEnumCombo(cbTone1, PipelineKey.GammaCorrection, typeof(enumGammaCorrection));
             RegisterEnumCombo(cbTone2, PipelineKey.GammaCorrection, typeof(enumGammaCorrection));
-
-            RegisterEnumCombo(cbDistort1, PipelineKey.DistortionCorrection, typeof(enumDistortionCorrection));
-            RegisterEnumCombo(cbDistort2, PipelineKey.DistortionCorrection, typeof(enumDistortionCorrection));
 
             RegisterEnumCombo(cbSharpen1, PipelineKey.Sharpening, typeof(enumSharpening));
             RegisterEnumCombo(cbSharpen2, PipelineKey.Sharpening, typeof(enumSharpening));
@@ -780,6 +875,20 @@ namespace ISP_Comparison
             SetTimingLabel(ccmLabel, (int)Math.Round(timings.Ccm));
             SetTimingLabel(toneLabel, (int)Math.Round(timings.Gamma));
             SetTimingLabel(sharpenLabel, (int)Math.Round(timings.Sharpen));
+        }
+
+        private static string GetMetricText(Dictionary<string, object> outputs, string key, string format = "F4")
+        {
+            if (outputs == null || !outputs.TryGetValue(key, out object val) || val == null)
+                return "-";
+
+            if (val is double d)
+                return double.IsNaN(d) || double.IsInfinity(d) ? "-" : d.ToString(format);
+
+            if (val is float f)
+                return float.IsNaN(f) || float.IsInfinity(f) ? "-" : f.ToString(format);
+
+            return "-";
         }
 
         private static void SetTimingLabel(Label label, int ms)

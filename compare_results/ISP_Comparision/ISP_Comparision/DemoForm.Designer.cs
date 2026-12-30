@@ -9,15 +9,11 @@ namespace ISP_Comparison
         private GroupBox gbPipeline1;
         private GroupBox gbPipeline2;
         private ComboBox cbBWLevel1;
-        private ComboBox cbLensShading1;
-        private ComboBox cbBadPixel1;
-        private ComboBox cbLinearity1;
         private ComboBox cbDemosaic1;
         private ComboBox cbAWB1;
         private ComboBox cbCCM1;
         private ComboBox cbDenoise1;
         private ComboBox cbTone1;
-        private ComboBox cbDistort1;
         private ComboBox cbSharpen1;
         private Button btnMeasure1;
         private Button btnLive1;
@@ -28,15 +24,11 @@ namespace ISP_Comparison
         private Panel panelMetrics1;
         private Panel panelMetrics2;
         private ComboBox cbBWLevel2;
-        private ComboBox cbLensShading2;
-        private ComboBox cbBadPixel2;
-        private ComboBox cbLinearity2;
         private ComboBox cbDemosaic2;
         private ComboBox cbAWB2;
         private ComboBox cbCCM2;
         private ComboBox cbDenoise2;
         private ComboBox cbTone2;
-        private ComboBox cbDistort2;
         private ComboBox cbSharpen2;
         private Label lblMetrics1;
         private Label lblMetrics2;
@@ -46,40 +38,32 @@ namespace ISP_Comparison
 
         // Labels for pipeline1
         private Label lblBWLevel1;
-        private Label lblLensShading1;
-        private Label lblBadPixel1;
-        private Label lblLinearity1;
         private Label lblDemosaic1;
         private Label lblAWB1;
         private Label lblCCM1;
         private Label lblDenoise1;
         private Label lblTone1;
-        private Label lblDistort1;
         private Label lblSharpen1;
         // Labels for pipeline2
         private Label lblBWLevel2;
-        private Label lblLensShading2;
-        private Label lblBadPixel2;
-        private Label lblLinearity2;
         private Label lblDemosaic2;
         private Label lblAWB2;
         private Label lblCCM2;
         private Label lblDenoise2;
         private Label lblTone2;
-        private Label lblDistort2;
         private Label lblSharpen2;
 
         // Metrics controls placeholders
-        private Label lblMTF1;
-        private Label lblSNR1;
-        private Label lblDE1;
-        private Label lblFPS1;
+        private Label lbl_DeltaE2000_Mean1;
+        private Label lblDeltaE2000_P95_1;
+        private Label lblLpips1;
+        private Label lblDists1;
         private PictureBox pbToneCurve1;
 
-        private Label lblMTF2;
-        private Label lblSNR2;
-        private Label lblDE2;
-        private Label lblFPS2;
+        private Label lbl_DeltaE2000_Mean2;
+        private Label lblDeltaE2000_P95_2;
+        private Label lblLpips2;
+        private Label lblDists2;
         private PictureBox pbToneCurve2;
 
         private Label lblBWTime1;
@@ -138,15 +122,7 @@ namespace ISP_Comparison
             this.lblDenoiseTime1 = new System.Windows.Forms.Label();
             this.lblDemosaic2 = new System.Windows.Forms.Label();
             this.cbDenoise2 = new System.Windows.Forms.ComboBox();
-            this.lblLensShading1 = new System.Windows.Forms.Label();
-            this.cbLensShading1 = new System.Windows.Forms.ComboBox();
-            this.lblBadPixel1 = new System.Windows.Forms.Label();
-            this.cbBadPixel1 = new System.Windows.Forms.ComboBox();
-            this.lblLinearity1 = new System.Windows.Forms.Label();
-            this.cbLinearity1 = new System.Windows.Forms.ComboBox();
-            this.lblDistort1 = new System.Windows.Forms.Label();
-            this.cbDistort1 = new System.Windows.Forms.ComboBox();
-            this.lblFPS1 = new System.Windows.Forms.Label();
+            this.lblDists1 = new System.Windows.Forms.Label();
             this.gbPipeline2 = new System.Windows.Forms.GroupBox();
             this.lblElapsedTime2 = new System.Windows.Forms.Label();
             this.lblOption2 = new System.Windows.Forms.Label();
@@ -172,28 +148,20 @@ namespace ISP_Comparison
             this.lblToneTime2 = new System.Windows.Forms.Label();
             this.lblSharpenTime2 = new System.Windows.Forms.Label();
             this.lblDenoiseTime2 = new System.Windows.Forms.Label();
-            this.lblLensShading2 = new System.Windows.Forms.Label();
-            this.cbLensShading2 = new System.Windows.Forms.ComboBox();
-            this.lblBadPixel2 = new System.Windows.Forms.Label();
-            this.cbBadPixel2 = new System.Windows.Forms.ComboBox();
-            this.lblLinearity2 = new System.Windows.Forms.Label();
-            this.cbLinearity2 = new System.Windows.Forms.ComboBox();
-            this.lblDistort2 = new System.Windows.Forms.Label();
-            this.cbDistort2 = new System.Windows.Forms.ComboBox();
-            this.lblFPS2 = new System.Windows.Forms.Label();
+            this.lblDists2 = new System.Windows.Forms.Label();
             this.pbDisplay1 = new System.Windows.Forms.PictureBox();
             this.pbDisplay2 = new System.Windows.Forms.PictureBox();
             this.panelMetrics1 = new System.Windows.Forms.Panel();
             this.lblMetrics1 = new System.Windows.Forms.Label();
-            this.lblMTF1 = new System.Windows.Forms.Label();
-            this.lblSNR1 = new System.Windows.Forms.Label();
-            this.lblDE1 = new System.Windows.Forms.Label();
+            this.lbl_DeltaE2000_Mean1 = new System.Windows.Forms.Label();
+            this.lblDeltaE2000_P95_1 = new System.Windows.Forms.Label();
+            this.lblLpips1 = new System.Windows.Forms.Label();
             this.pbToneCurve1 = new System.Windows.Forms.PictureBox();
             this.panelMetrics2 = new System.Windows.Forms.Panel();
             this.lblMetrics2 = new System.Windows.Forms.Label();
-            this.lblMTF2 = new System.Windows.Forms.Label();
-            this.lblSNR2 = new System.Windows.Forms.Label();
-            this.lblDE2 = new System.Windows.Forms.Label();
+            this.lbl_DeltaE2000_Mean2 = new System.Windows.Forms.Label();
+            this.lblDeltaE2000_P95_2 = new System.Windows.Forms.Label();
+            this.lblLpips2 = new System.Windows.Forms.Label();
             this.pbToneCurve2 = new System.Windows.Forms.PictureBox();
             this.txtSourcePath = new System.Windows.Forms.TextBox();
             this.btnBrowseSource = new System.Windows.Forms.Button();
@@ -202,6 +170,7 @@ namespace ISP_Comparison
             this.lbl_P50 = new System.Windows.Forms.Label();
             this.btn_P50Switch = new System.Windows.Forms.Button();
             this.ckb_UseCUDA = new System.Windows.Forms.CheckBox();
+            this.ckb_Metrics = new System.Windows.Forms.CheckBox();
             this.gbPipeline1.SuspendLayout();
             this.gbPipeline2.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.pbDisplay1)).BeginInit();
@@ -559,117 +528,14 @@ namespace ISP_Comparison
             this.cbDenoise2.Size = new System.Drawing.Size(150, 28);
             this.cbDenoise2.TabIndex = 15;
             // 
-            // lblLensShading1
+            // lblDists1
             // 
-            this.lblLensShading1.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            this.lblLensShading1.Font = new System.Drawing.Font("微軟正黑體", 11.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblLensShading1.Location = new System.Drawing.Point(22, 204);
-            this.lblLensShading1.Name = "lblLensShading1";
-            this.lblLensShading1.Size = new System.Drawing.Size(203, 24);
-            this.lblLensShading1.TabIndex = 2;
-            this.lblLensShading1.Text = "Lens Shading";
-            this.lblLensShading1.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this.lblLensShading1.Visible = false;
-            // 
-            // cbLensShading1
-            // 
-            this.cbLensShading1.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.cbLensShading1.Enabled = false;
-            this.cbLensShading1.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.cbLensShading1.Items.AddRange(new object[] {
-            "None",
-            "Default"});
-            this.cbLensShading1.Location = new System.Drawing.Point(262, 204);
-            this.cbLensShading1.Name = "cbLensShading1";
-            this.cbLensShading1.Size = new System.Drawing.Size(200, 28);
-            this.cbLensShading1.TabIndex = 3;
-            this.cbLensShading1.Visible = false;
-            // 
-            // lblBadPixel1
-            // 
-            this.lblBadPixel1.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            this.lblBadPixel1.Font = new System.Drawing.Font("微軟正黑體", 11.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblBadPixel1.Location = new System.Drawing.Point(22, 238);
-            this.lblBadPixel1.Name = "lblBadPixel1";
-            this.lblBadPixel1.Size = new System.Drawing.Size(203, 24);
-            this.lblBadPixel1.TabIndex = 4;
-            this.lblBadPixel1.Text = "Bad Pixel";
-            this.lblBadPixel1.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this.lblBadPixel1.Visible = false;
-            // 
-            // cbBadPixel1
-            // 
-            this.cbBadPixel1.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.cbBadPixel1.Enabled = false;
-            this.cbBadPixel1.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.cbBadPixel1.Items.AddRange(new object[] {
-            "None",
-            "Default"});
-            this.cbBadPixel1.Location = new System.Drawing.Point(262, 238);
-            this.cbBadPixel1.Name = "cbBadPixel1";
-            this.cbBadPixel1.Size = new System.Drawing.Size(200, 28);
-            this.cbBadPixel1.TabIndex = 5;
-            this.cbBadPixel1.Visible = false;
-            // 
-            // lblLinearity1
-            // 
-            this.lblLinearity1.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            this.lblLinearity1.Font = new System.Drawing.Font("微軟正黑體", 11.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblLinearity1.Location = new System.Drawing.Point(22, 272);
-            this.lblLinearity1.Name = "lblLinearity1";
-            this.lblLinearity1.Size = new System.Drawing.Size(203, 24);
-            this.lblLinearity1.TabIndex = 6;
-            this.lblLinearity1.Text = "Linearity";
-            this.lblLinearity1.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this.lblLinearity1.Visible = false;
-            // 
-            // cbLinearity1
-            // 
-            this.cbLinearity1.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.cbLinearity1.Enabled = false;
-            this.cbLinearity1.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.cbLinearity1.Items.AddRange(new object[] {
-            "None",
-            "Default"});
-            this.cbLinearity1.Location = new System.Drawing.Point(262, 272);
-            this.cbLinearity1.Name = "cbLinearity1";
-            this.cbLinearity1.Size = new System.Drawing.Size(200, 28);
-            this.cbLinearity1.TabIndex = 7;
-            this.cbLinearity1.Visible = false;
-            // 
-            // lblDistort1
-            // 
-            this.lblDistort1.Font = new System.Drawing.Font("微軟正黑體", 11.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblDistort1.Location = new System.Drawing.Point(22, 306);
-            this.lblDistort1.Name = "lblDistort1";
-            this.lblDistort1.Size = new System.Drawing.Size(203, 24);
-            this.lblDistort1.TabIndex = 18;
-            this.lblDistort1.Text = "Distortion Correction";
-            this.lblDistort1.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this.lblDistort1.Visible = false;
-            // 
-            // cbDistort1
-            // 
-            this.cbDistort1.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.cbDistort1.Enabled = false;
-            this.cbDistort1.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.cbDistort1.Items.AddRange(new object[] {
-            "None",
-            "Default"});
-            this.cbDistort1.Location = new System.Drawing.Point(262, 306);
-            this.cbDistort1.Name = "cbDistort1";
-            this.cbDistort1.Size = new System.Drawing.Size(200, 28);
-            this.cbDistort1.TabIndex = 19;
-            this.cbDistort1.Visible = false;
-            // 
-            // lblFPS1
-            // 
-            this.lblFPS1.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblFPS1.Location = new System.Drawing.Point(5, 105);
-            this.lblFPS1.Name = "lblFPS1";
-            this.lblFPS1.Size = new System.Drawing.Size(200, 20);
-            this.lblFPS1.TabIndex = 23;
-            this.lblFPS1.Text = "fps: -";
+            this.lblDists1.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.lblDists1.Location = new System.Drawing.Point(5, 105);
+            this.lblDists1.Name = "lblDists1";
+            this.lblDists1.Size = new System.Drawing.Size(200, 20);
+            this.lblDists1.TabIndex = 23;
+            this.lblDists1.Text = "Dists: -";
             // 
             // gbPipeline2
             // 
@@ -975,122 +841,14 @@ namespace ISP_Comparison
             this.lblDenoiseTime2.Text = "-";
             this.lblDenoiseTime2.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
-            // lblLensShading2
+            // lblDists2
             // 
-            this.lblLensShading2.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            this.lblLensShading2.Font = new System.Drawing.Font("微軟正黑體", 11.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblLensShading2.Location = new System.Drawing.Point(22, 231);
-            this.lblLensShading2.Name = "lblLensShading2";
-            this.lblLensShading2.Size = new System.Drawing.Size(203, 24);
-            this.lblLensShading2.TabIndex = 2;
-            this.lblLensShading2.Text = "Lens Shading";
-            this.lblLensShading2.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this.lblLensShading2.Visible = false;
-            // 
-            // cbLensShading2
-            // 
-            this.cbLensShading2.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.cbLensShading2.Enabled = false;
-            this.cbLensShading2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.cbLensShading2.ItemHeight = 20;
-            this.cbLensShading2.Items.AddRange(new object[] {
-            "None",
-            "Default"});
-            this.cbLensShading2.Location = new System.Drawing.Point(262, 231);
-            this.cbLensShading2.Name = "cbLensShading2";
-            this.cbLensShading2.Size = new System.Drawing.Size(200, 28);
-            this.cbLensShading2.TabIndex = 3;
-            this.cbLensShading2.Visible = false;
-            // 
-            // lblBadPixel2
-            // 
-            this.lblBadPixel2.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            this.lblBadPixel2.Font = new System.Drawing.Font("微軟正黑體", 11.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblBadPixel2.Location = new System.Drawing.Point(22, 265);
-            this.lblBadPixel2.Name = "lblBadPixel2";
-            this.lblBadPixel2.Size = new System.Drawing.Size(203, 24);
-            this.lblBadPixel2.TabIndex = 4;
-            this.lblBadPixel2.Text = "Bad Pixel";
-            this.lblBadPixel2.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this.lblBadPixel2.Visible = false;
-            // 
-            // cbBadPixel2
-            // 
-            this.cbBadPixel2.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.cbBadPixel2.Enabled = false;
-            this.cbBadPixel2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.cbBadPixel2.ItemHeight = 20;
-            this.cbBadPixel2.Items.AddRange(new object[] {
-            "None",
-            "Default"});
-            this.cbBadPixel2.Location = new System.Drawing.Point(262, 265);
-            this.cbBadPixel2.Name = "cbBadPixel2";
-            this.cbBadPixel2.Size = new System.Drawing.Size(200, 28);
-            this.cbBadPixel2.TabIndex = 5;
-            this.cbBadPixel2.Visible = false;
-            // 
-            // lblLinearity2
-            // 
-            this.lblLinearity2.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            this.lblLinearity2.Font = new System.Drawing.Font("微軟正黑體", 11.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblLinearity2.Location = new System.Drawing.Point(22, 299);
-            this.lblLinearity2.Name = "lblLinearity2";
-            this.lblLinearity2.Size = new System.Drawing.Size(203, 24);
-            this.lblLinearity2.TabIndex = 6;
-            this.lblLinearity2.Text = "Linearity";
-            this.lblLinearity2.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this.lblLinearity2.Visible = false;
-            // 
-            // cbLinearity2
-            // 
-            this.cbLinearity2.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.cbLinearity2.Enabled = false;
-            this.cbLinearity2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.cbLinearity2.ItemHeight = 20;
-            this.cbLinearity2.Items.AddRange(new object[] {
-            "None",
-            "Default"});
-            this.cbLinearity2.Location = new System.Drawing.Point(262, 299);
-            this.cbLinearity2.Name = "cbLinearity2";
-            this.cbLinearity2.Size = new System.Drawing.Size(200, 28);
-            this.cbLinearity2.TabIndex = 7;
-            this.cbLinearity2.Visible = false;
-            // 
-            // lblDistort2
-            // 
-            this.lblDistort2.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            this.lblDistort2.Font = new System.Drawing.Font("微軟正黑體", 11.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblDistort2.Location = new System.Drawing.Point(22, 333);
-            this.lblDistort2.Name = "lblDistort2";
-            this.lblDistort2.Size = new System.Drawing.Size(203, 24);
-            this.lblDistort2.TabIndex = 18;
-            this.lblDistort2.Text = "Distortion Correction";
-            this.lblDistort2.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this.lblDistort2.Visible = false;
-            // 
-            // cbDistort2
-            // 
-            this.cbDistort2.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.cbDistort2.Enabled = false;
-            this.cbDistort2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.cbDistort2.ItemHeight = 20;
-            this.cbDistort2.Items.AddRange(new object[] {
-            "None",
-            "Default"});
-            this.cbDistort2.Location = new System.Drawing.Point(262, 333);
-            this.cbDistort2.Name = "cbDistort2";
-            this.cbDistort2.Size = new System.Drawing.Size(200, 28);
-            this.cbDistort2.TabIndex = 19;
-            this.cbDistort2.Visible = false;
-            // 
-            // lblFPS2
-            // 
-            this.lblFPS2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblFPS2.Location = new System.Drawing.Point(5, 105);
-            this.lblFPS2.Name = "lblFPS2";
-            this.lblFPS2.Size = new System.Drawing.Size(200, 20);
-            this.lblFPS2.TabIndex = 23;
-            this.lblFPS2.Text = "fps: -";
+            this.lblDists2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.lblDists2.Location = new System.Drawing.Point(5, 105);
+            this.lblDists2.Name = "lblDists2";
+            this.lblDists2.Size = new System.Drawing.Size(200, 20);
+            this.lblDists2.TabIndex = 23;
+            this.lblDists2.Text = "Dists: -";
             // 
             // pbDisplay1
             // 
@@ -1116,24 +874,15 @@ namespace ISP_Comparison
             // 
             this.panelMetrics1.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             this.panelMetrics1.Controls.Add(this.lblMetrics1);
-            this.panelMetrics1.Controls.Add(this.lblMTF1);
-            this.panelMetrics1.Controls.Add(this.lblSNR1);
-            this.panelMetrics1.Controls.Add(this.lblDE1);
-            this.panelMetrics1.Controls.Add(this.lblLensShading1);
-            this.panelMetrics1.Controls.Add(this.lblFPS1);
-            this.panelMetrics1.Controls.Add(this.cbLensShading1);
+            this.panelMetrics1.Controls.Add(this.lbl_DeltaE2000_Mean1);
+            this.panelMetrics1.Controls.Add(this.lblDeltaE2000_P95_1);
+            this.panelMetrics1.Controls.Add(this.lblLpips1);
+            this.panelMetrics1.Controls.Add(this.lblDists1);
             this.panelMetrics1.Controls.Add(this.pbToneCurve1);
-            this.panelMetrics1.Controls.Add(this.lblLinearity1);
-            this.panelMetrics1.Controls.Add(this.cbBadPixel1);
-            this.panelMetrics1.Controls.Add(this.lblBadPixel1);
-            this.panelMetrics1.Controls.Add(this.cbDistort1);
-            this.panelMetrics1.Controls.Add(this.cbLinearity1);
-            this.panelMetrics1.Controls.Add(this.lblDistort1);
-            this.panelMetrics1.Location = new System.Drawing.Point(1191, 72);
+            this.panelMetrics1.Location = new System.Drawing.Point(1188, 66);
             this.panelMetrics1.Name = "panelMetrics1";
-            this.panelMetrics1.Size = new System.Drawing.Size(520, 371);
+            this.panelMetrics1.Size = new System.Drawing.Size(520, 210);
             this.panelMetrics1.TabIndex = 8;
-            this.panelMetrics1.Visible = false;
             // 
             // lblMetrics1
             // 
@@ -1144,32 +893,32 @@ namespace ISP_Comparison
             this.lblMetrics1.TabIndex = 0;
             this.lblMetrics1.Text = "ISP1 Metrics";
             // 
-            // lblMTF1
+            // lbl_DeltaE2000_Mean1
             // 
-            this.lblMTF1.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblMTF1.Location = new System.Drawing.Point(5, 30);
-            this.lblMTF1.Name = "lblMTF1";
-            this.lblMTF1.Size = new System.Drawing.Size(200, 20);
-            this.lblMTF1.TabIndex = 1;
-            this.lblMTF1.Text = "MTF: -";
+            this.lbl_DeltaE2000_Mean1.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.lbl_DeltaE2000_Mean1.Location = new System.Drawing.Point(5, 30);
+            this.lbl_DeltaE2000_Mean1.Name = "lbl_DeltaE2000_Mean1";
+            this.lbl_DeltaE2000_Mean1.Size = new System.Drawing.Size(200, 20);
+            this.lbl_DeltaE2000_Mean1.TabIndex = 1;
+            this.lbl_DeltaE2000_Mean1.Text = "ΔE 2000 Mean: -";
             // 
-            // lblSNR1
+            // lblDeltaE2000_P95_1
             // 
-            this.lblSNR1.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblSNR1.Location = new System.Drawing.Point(5, 55);
-            this.lblSNR1.Name = "lblSNR1";
-            this.lblSNR1.Size = new System.Drawing.Size(200, 20);
-            this.lblSNR1.TabIndex = 2;
-            this.lblSNR1.Text = "SNR: -";
+            this.lblDeltaE2000_P95_1.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.lblDeltaE2000_P95_1.Location = new System.Drawing.Point(5, 55);
+            this.lblDeltaE2000_P95_1.Name = "lblDeltaE2000_P95_1";
+            this.lblDeltaE2000_P95_1.Size = new System.Drawing.Size(200, 20);
+            this.lblDeltaE2000_P95_1.TabIndex = 2;
+            this.lblDeltaE2000_P95_1.Text = "ΔE 2000 P95: -";
             // 
-            // lblDE1
+            // lblLpips1
             // 
-            this.lblDE1.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblDE1.Location = new System.Drawing.Point(5, 80);
-            this.lblDE1.Name = "lblDE1";
-            this.lblDE1.Size = new System.Drawing.Size(220, 20);
-            this.lblDE1.TabIndex = 3;
-            this.lblDE1.Text = "ΔE color accuracy: -";
+            this.lblLpips1.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.lblLpips1.Location = new System.Drawing.Point(5, 80);
+            this.lblLpips1.Name = "lblLpips1";
+            this.lblLpips1.Size = new System.Drawing.Size(220, 20);
+            this.lblLpips1.TabIndex = 3;
+            this.lblLpips1.Text = "Lpips: -";
             // 
             // pbToneCurve1
             // 
@@ -1185,25 +934,16 @@ namespace ISP_Comparison
             // 
             this.panelMetrics2.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             this.panelMetrics2.Controls.Add(this.lblMetrics2);
-            this.panelMetrics2.Controls.Add(this.lblMTF2);
-            this.panelMetrics2.Controls.Add(this.lblLensShading2);
-            this.panelMetrics2.Controls.Add(this.cbLensShading2);
-            this.panelMetrics2.Controls.Add(this.lblSNR2);
-            this.panelMetrics2.Controls.Add(this.lblBadPixel2);
-            this.panelMetrics2.Controls.Add(this.lblDE2);
-            this.panelMetrics2.Controls.Add(this.cbBadPixel2);
-            this.panelMetrics2.Controls.Add(this.lblFPS2);
+            this.panelMetrics2.Controls.Add(this.lbl_DeltaE2000_Mean2);
+            this.panelMetrics2.Controls.Add(this.lblDeltaE2000_P95_2);
+            this.panelMetrics2.Controls.Add(this.lblLpips2);
+            this.panelMetrics2.Controls.Add(this.lblDists2);
             this.panelMetrics2.Controls.Add(this.pbToneCurve2);
-            this.panelMetrics2.Controls.Add(this.lblLinearity2);
-            this.panelMetrics2.Controls.Add(this.cbDistort2);
-            this.panelMetrics2.Controls.Add(this.cbLinearity2);
-            this.panelMetrics2.Controls.Add(this.lblDistort2);
             this.panelMetrics2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.panelMetrics2.Location = new System.Drawing.Point(1191, 520);
+            this.panelMetrics2.Location = new System.Drawing.Point(1188, 442);
             this.panelMetrics2.Name = "panelMetrics2";
-            this.panelMetrics2.Size = new System.Drawing.Size(520, 409);
+            this.panelMetrics2.Size = new System.Drawing.Size(520, 213);
             this.panelMetrics2.TabIndex = 9;
-            this.panelMetrics2.Visible = false;
             // 
             // lblMetrics2
             // 
@@ -1214,32 +954,32 @@ namespace ISP_Comparison
             this.lblMetrics2.TabIndex = 0;
             this.lblMetrics2.Text = "ISP2 Metrics";
             // 
-            // lblMTF2
+            // lbl_DeltaE2000_Mean2
             // 
-            this.lblMTF2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblMTF2.Location = new System.Drawing.Point(5, 30);
-            this.lblMTF2.Name = "lblMTF2";
-            this.lblMTF2.Size = new System.Drawing.Size(200, 20);
-            this.lblMTF2.TabIndex = 1;
-            this.lblMTF2.Text = "MTF: -";
+            this.lbl_DeltaE2000_Mean2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.lbl_DeltaE2000_Mean2.Location = new System.Drawing.Point(5, 30);
+            this.lbl_DeltaE2000_Mean2.Name = "lbl_DeltaE2000_Mean2";
+            this.lbl_DeltaE2000_Mean2.Size = new System.Drawing.Size(200, 20);
+            this.lbl_DeltaE2000_Mean2.TabIndex = 1;
+            this.lbl_DeltaE2000_Mean2.Text = "ΔE 2000 Mean: -";
             // 
-            // lblSNR2
+            // lblDeltaE2000_P95_2
             // 
-            this.lblSNR2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblSNR2.Location = new System.Drawing.Point(5, 55);
-            this.lblSNR2.Name = "lblSNR2";
-            this.lblSNR2.Size = new System.Drawing.Size(200, 20);
-            this.lblSNR2.TabIndex = 2;
-            this.lblSNR2.Text = "SNR: -";
+            this.lblDeltaE2000_P95_2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.lblDeltaE2000_P95_2.Location = new System.Drawing.Point(5, 55);
+            this.lblDeltaE2000_P95_2.Name = "lblDeltaE2000_P95_2";
+            this.lblDeltaE2000_P95_2.Size = new System.Drawing.Size(200, 20);
+            this.lblDeltaE2000_P95_2.TabIndex = 2;
+            this.lblDeltaE2000_P95_2.Text = "ΔE 2000 P95: -";
             // 
-            // lblDE2
+            // lblLpips2
             // 
-            this.lblDE2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblDE2.Location = new System.Drawing.Point(5, 80);
-            this.lblDE2.Name = "lblDE2";
-            this.lblDE2.Size = new System.Drawing.Size(220, 20);
-            this.lblDE2.TabIndex = 3;
-            this.lblDE2.Text = "ΔE color accuracy: -";
+            this.lblLpips2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.lblLpips2.Location = new System.Drawing.Point(5, 80);
+            this.lblLpips2.Name = "lblLpips2";
+            this.lblLpips2.Size = new System.Drawing.Size(220, 20);
+            this.lblLpips2.TabIndex = 3;
+            this.lblLpips2.Text = "Lpips: -";
             // 
             // pbToneCurve2
             // 
@@ -1338,10 +1078,22 @@ namespace ISP_Comparison
             this.ckb_UseCUDA.UseVisualStyleBackColor = true;
             this.ckb_UseCUDA.CheckedChanged += new System.EventHandler(this.ckb_UseCUDA_CheckedChanged);
             // 
+            // ckb_Metrics
+            // 
+            this.ckb_Metrics.AutoSize = true;
+            this.ckb_Metrics.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.ckb_Metrics.Location = new System.Drawing.Point(1602, 19);
+            this.ckb_Metrics.Name = "ckb_Metrics";
+            this.ckb_Metrics.Size = new System.Drawing.Size(117, 24);
+            this.ckb_Metrics.TabIndex = 28;
+            this.ckb_Metrics.Text = "Run Metrics";
+            this.ckb_Metrics.UseVisualStyleBackColor = true;
+            // 
             // DemoForm
             // 
             this.BackColor = System.Drawing.SystemColors.AppWorkspace;
-            this.ClientSize = new System.Drawing.Size(1178, 822);
+            this.ClientSize = new System.Drawing.Size(1744, 822);
+            this.Controls.Add(this.ckb_Metrics);
             this.Controls.Add(this.ckb_UseCUDA);
             this.Controls.Add(this.btn_P50Switch);
             this.Controls.Add(this.lbl_P50);
@@ -1381,5 +1133,6 @@ namespace ISP_Comparison
         private Label lblStage2;
         private Button btn_P50Switch;
         private CheckBox ckb_UseCUDA;
+        private CheckBox ckb_Metrics;
     }
 }

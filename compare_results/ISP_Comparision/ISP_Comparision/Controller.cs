@@ -618,7 +618,7 @@ namespace ISP_Comparison
                         modelPath = GetModelPath(modelType);
                         if (!File.Exists(modelPath)) { ErrMsg = $"AI model file not found: {modelPath}"; }
 
-                        isp.ISP_SetParamDenoise(Denoise_Method.AI_TensorRT);
+                        isp.ISP_SetParamDenoise(Denoise_Method.AI_ONNX);
                         break;
                 }
 
@@ -675,6 +675,15 @@ namespace ISP_Comparison
             return ErrCode;
         }
 
+        private static void ExtractMeasureOutputs(
+            Dictionary<string, object> outputs,
+            ref ISP_Mat? outputColor,
+            ref ISP_Mat? outputGrey)
+        {
+            if (outputs == null || outputs.Count == 0) return;
+            if (outputs.TryGetValue("Output_Color", out object oc) && oc is ISP_Mat ocmat) outputColor = ocmat;
+            if (outputs.TryGetValue("Output_Grey", out object ch) && ch is ISP_Mat chmat) outputGrey = chmat;
+        }
         private void TrackMat(ISP_Mat mat)
         {
             if (mat.data == IntPtr.Zero) return;
