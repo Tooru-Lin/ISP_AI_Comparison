@@ -99,7 +99,7 @@ public:
     ISP_ErrCode blackAndWhiteLevelCorrection(cv::Mat& raw, float black_level, float white_level);
 
     // Denoise
-    ISP_ErrCode Denoise_Bilateral(cv::Mat& raw, float sigmaColor = 0.05, float sigmaSpace = 6);
+    ISP_ErrCode Denoise_Bilateral(cv::Mat& raw, int d = 7, float sigmaColor = 0.15, float sigmaSpace = 4);
 
     // Bayer去馬賽克
     ISP_ErrCode demosaic(const cv::Mat& raw, cv::Mat& out_bgr32);

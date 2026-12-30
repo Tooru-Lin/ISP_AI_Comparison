@@ -1,4 +1,5 @@
 #include "isp_gpu_kernels.cuh"
+#include "isp_gpu_denoise.h"
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -7,14 +8,24 @@
 #include <vector>
 #if defined(ENABLE_TENSORRT)
 #include <NvInfer.h>
+#include <cuda_runtime_api.h>
 #endif
 namespace {
 #if defined(ENABLE_TENSORRT)
+
+    class TrtGpuLogger : public nvinfer1::ILogger {
+    public:
+        void log(Severity severity, const char* msg) noexcept override {
+            if (severity <= Severity::kWARNING) {
+                std::cerr << "[TRT] " << msg << std::endl;
+            }
+        }
+    };
+        
     struct TrtGpuCache {
         std::mutex mtx;
         std::string loaded_path;
-
-        TrtLogger logger; // ªu¥Î²{¦³ TrtLogger
+        TrtGpuLogger logger; // ï¿½uï¿½Î²{ï¿½ï¿½ TrtLogger
 
         std::unique_ptr<nvinfer1::IRuntime> runtime;
         std::unique_ptr<nvinfer1::ICudaEngine> engine;
@@ -40,7 +51,7 @@ namespace {
 
         std::ifstream ifs(modelPath, std::ios::binary | std::ios::ate);
         if (!ifs.is_open()) {
-            std::cerr << "[AI Denoise TRT GPU] µLªk¶}±Ò engine: " << modelPath << std::endl;
+            std::cerr << "[AI Denoise TRT GPU] ï¿½Lï¿½kï¿½}ï¿½ï¿½ engine: " << modelPath << std::endl;
             return false;
         }
 
@@ -50,7 +61,7 @@ namespace {
 
         std::vector<char> blob(static_cast<size_t>(sz));
         if (!ifs.read(blob.data(), sz)) {
-            std::cerr << "[AI Denoise TRT GPU] Åª¨ú engine ¥¢±Ñ" << std::endl;
+            std::cerr << "[AI Denoise TRT GPU] Åªï¿½ï¿½ engine ï¿½ï¿½ï¿½ï¿½" << std::endl;
             return false;
         }
 
@@ -96,13 +107,31 @@ bool run_trt_denoise_cuda(
     (void)d_raw_in; (void)d_raw_out; (void)width; (void)height; (void)modelPath; (void)stream;
     return false;
 #else
-    if (!d_raw_in || !d_raw_out || width <= 0 || height <= 0 || modelPath.empty()) return false;
-    if ((width % 2) != 0 || (height % 2) != 0) return false;
+    auto log_err = [&](const char* stage, const char* detail = "") {
+        std::cerr << "[TRT Denoise][ERR] " << stage
+                  << " | model=" << modelPath
+                  << " | size=" << width << "x" << height
+                  << " | stream=" << static_cast<const void*>(stream);
+        if (detail && detail[0] != '\0') {
+            std::cerr << " | " << detail;
+        }
+        std::cerr << std::endl;
+    };
+
+    if (!d_raw_in || !d_raw_out || width <= 0 || height <= 0 || modelPath.empty()) {
+        log_err("Invalid args");
+        return false;
+    }
+    if ((width % 2) != 0 || (height % 2) != 0) {
+        log_err("Odd dimensions (Bayer 4ch requires even W/H)");
+        return false;
+    }
 
     static TrtGpuCache cache;
     std::lock_guard<std::mutex> lock(cache.mtx);
 
     if (!ensure_trt_loaded(cache, modelPath)) {
+        log_err("ensure_trt_loaded failed");
         return false;
     }
 
@@ -111,28 +140,83 @@ bool run_trt_denoise_cuda(
     const size_t elems_4ch = static_cast<size_t>(4) * h2 * w2;
 
     if (cache.cap_elems < elems_4ch) {
-        if (cache.d_in_nchw) cudaFree(cache.d_in_nchw);
-        if (cache.d_out_nchw) cudaFree(cache.d_out_nchw);
-        cache.d_in_nchw = nullptr;
-        cache.d_out_nchw = nullptr;
+        if (cache.d_in_nchw) { cudaFree(cache.d_in_nchw); cache.d_in_nchw = nullptr; }
+        if (cache.d_out_nchw) { cudaFree(cache.d_out_nchw); cache.d_out_nchw = nullptr; }
         cache.cap_elems = 0;
 
-        if (cudaMalloc(&cache.d_in_nchw, elems_4ch * sizeof(float)) != cudaSuccess) return false;
-        if (cudaMalloc(&cache.d_out_nchw, elems_4ch * sizeof(float)) != cudaSuccess) return false;
+        cudaError_t err_in = cudaMalloc(&cache.d_in_nchw, elems_4ch * sizeof(float));
+        if (err_in != cudaSuccess) {
+            log_err("cudaMalloc d_in_nchw failed", cudaGetErrorString(err_in));
+            return false;
+        }
+
+        cudaError_t err_out = cudaMalloc(&cache.d_out_nchw, elems_4ch * sizeof(float));
+        if (err_out != cudaSuccess) {
+            log_err("cudaMalloc d_out_nchw failed", cudaGetErrorString(err_out));
+            cudaFree(cache.d_in_nchw);
+            cache.d_in_nchw = nullptr;
+            return false;
+        }
         cache.cap_elems = elems_4ch;
     }
 
-    launch_pack_bayer_rggb_to_nchw_gamma_cuda(d_raw_in, cache.d_in_nchw, width, height, 2.2f, stream);
+    if (!cache.exec_ctx) {
+        log_err("exec_ctx is null");
+        return false;
+    }
 
     nvinfer1::Dims in_dims{ 4, {1, 4, h2, w2} };
-    if (!cache.exec_ctx->setInputShape(cache.input_name.c_str(), in_dims)) return false;
-    if (!cache.exec_ctx->setTensorAddress(cache.input_name.c_str(), cache.d_in_nchw)) return false;
-    if (!cache.exec_ctx->setTensorAddress(cache.output_name.c_str(), cache.d_out_nchw)) return false;
+    if (!cache.exec_ctx->setInputShape(cache.input_name.c_str(), in_dims)) {
+        std::string info = "input_name=" + cache.input_name + " dims=[1,4," + std::to_string(h2) + "," + std::to_string(w2) + "]";
+        log_err("setInputShape failed", info.c_str());
+        return false;
+    }
+    if (!cache.exec_ctx->setTensorAddress(cache.input_name.c_str(), cache.d_in_nchw)) {
+        std::string info = "input_name=" + cache.input_name + " ptr=" + std::to_string(reinterpret_cast<uintptr_t>(cache.d_in_nchw));
+        log_err("setTensorAddress(input) failed", info.c_str());
+        return false;
+    }
+    if (!cache.exec_ctx->setTensorAddress(cache.output_name.c_str(), cache.d_out_nchw)) {
+        std::string info = "output_name=" + cache.output_name + " ptr=" + std::to_string(reinterpret_cast<uintptr_t>(cache.d_out_nchw));
+        log_err("setTensorAddress(output) failed", info.c_str());
+        return false;
+    }
 
-    if (!cache.exec_ctx->enqueueV3(stream)) return false;
+    // æ¸…æŽ‰å…ˆå‰æ®˜ç•™çš„ CUDA éŒ¯èª¤ç‹€æ…‹ï¼ˆé¿å…å¹²æ“¾ enqueueV3 è¨ºæ–·ï¼‰
+    (void)cudaGetLastError();
 
-    launch_unpack_nchw_to_bayer_rggb_gamma_cuda(cache.d_out_nchw, d_raw_out, width, height, 1.0f / 2.2f, stream);
+    // 1. Pack: Bayer RGGB (1xHxW) -> NCHW 4ch (1x4xH/2xW/2)
+    isp_gpu::launch_pack_bayer_rggb_to_nchw_gamma_cuda(d_raw_in, cache.d_in_nchw, width, height, 2.2f, stream);
+    cudaError_t pack_err = cudaGetLastError();
+    if (pack_err != cudaSuccess) {
+        log_err("launch_pack_bayer_rggb_to_nchw_gamma_cuda failed", cudaGetErrorString(pack_err));
+        return false;
+    }
 
-    return cudaGetLastError() == cudaSuccess;
+    // 2. TensorRT æŽ¨è«–
+    if (!cache.exec_ctx->enqueueV3(stream)) {
+        cudaError_t last_err = cudaGetLastError();
+        const char* detail = (last_err != cudaSuccess)
+            ? cudaGetErrorString(last_err)
+            : "enqueueV3 returned false";
+        log_err("enqueueV3 failed", detail);
+        return false;
+    }
+
+    // 3. Unpack: NCHW 4ch (1x4xH/2xW/2) -> Bayer RGGB (1xHxW)
+    isp_gpu::launch_unpack_nchw_to_bayer_rggb_gamma_cuda(cache.d_out_nchw, d_raw_out, width, height, 2.2f, stream);
+    cudaError_t unpack_err = cudaGetLastError();
+    if (unpack_err != cudaSuccess) {
+        log_err("launch_unpack_nchw_to_bayer_rggb_gamma_cuda failed", cudaGetErrorString(unpack_err));
+        return false;
+    }
+
+    cudaError_t post_err = cudaGetLastError();
+    if (post_err != cudaSuccess) {
+        log_err("post_enqueue cudaGetLastError", cudaGetErrorString(post_err));
+        return false;
+    }
+
+    return true;
 #endif
 }

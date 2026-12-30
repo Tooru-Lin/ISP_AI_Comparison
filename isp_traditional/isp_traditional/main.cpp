@@ -5,9 +5,11 @@
 #include <string>
 #include <fstream>
 #include <opencv2/opencv.hpp>
-#include <windows.h>
-#include <iostream>
 #include <algorithm>
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 
 
 cv::Mat makeTestRGGB32F(int width, int height) {

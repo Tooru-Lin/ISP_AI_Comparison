@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-    // TensorRT GPU ±À½×¡]¤º³¡§Ö¨ú engine »P NCHW ½w½Ä°Ï¡A¹s H2D/D2H¡^
+    // TensorRT GPU ï¿½ï¿½ï¿½×¡]ï¿½ï¿½ï¿½ï¿½ï¿½Ö¨ï¿½ engine ï¿½P NCHW ï¿½wï¿½Ä°Ï¡Aï¿½s H2D/D2Hï¿½^
     bool run_trt_denoise_cuda(
         const float* d_raw_in,
         float* d_raw_out,
@@ -16,7 +16,7 @@ extern "C" {
         const std::string& modelPath,
         cudaStream_t stream);
 
-    // ONNX Runtime GPU ±À½×¡]­Y©|µL¯Â¸Ë¸mºÝ IO Binding¡A¹ê§@¤º¥i¾ô±µ host ¦A¼g¦^ d_raw_out¡^
+    // ONNX Runtime GPU ï¿½ï¿½ï¿½×¡]ï¿½Yï¿½|ï¿½Lï¿½Â¸Ë¸mï¿½ï¿½ IO Bindingï¿½Aï¿½ï¿½@ï¿½ï¿½ï¿½iï¿½ï¿½ï¿½ï¿½ host ï¿½Aï¿½gï¿½^ d_raw_outï¿½^
     bool run_onnx_denoise_cuda(
         const float* d_raw_in,
         float* d_raw_out,
@@ -25,13 +25,15 @@ extern "C" {
         const std::string& modelPath,
         cudaStream_t stream);
 
-    // Bilateral GPU ¥hÂø°T¡]¥i±µ CUDA bilateral kernel¡F­Y¥¼¹ê§@«h¥Ñ¹ê§@ÀÉ¨M©w¬O§_°h¦^ host¡^
+    // Bilateral GPU ï¿½hï¿½ï¿½ï¿½Tï¿½]ï¿½iï¿½ï¿½ CUDA bilateral kernelï¿½Fï¿½Yï¿½ï¿½ï¿½ï¿½@ï¿½hï¿½Ñ¹ï¿½@ï¿½É¨Mï¿½wï¿½Oï¿½_ï¿½hï¿½^ hostï¿½^
     bool run_bilateral_denoise_cuda(
         const float* d_raw_in,
         float* d_raw_out,
         int width,
         int height,
-        cudaStream_t stream);
+        cudaStream_t stream,
+        float sigma_color = 0.15f,
+        float sigma_space = 4.0f);
 
 #ifdef __cplusplus
 } // extern "C"

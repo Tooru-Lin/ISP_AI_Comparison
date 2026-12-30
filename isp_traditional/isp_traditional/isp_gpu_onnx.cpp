@@ -123,7 +123,7 @@ bool OnnxDenoiseRunner::run(cv::Mat& raw) {
             return false;
         }
 
-        // 1. ¥ý²Î¤@Âà¦¨ [0, 1] ªº CV_32F¡A¦A°µ forward gamma ©Ô¶}·t³¡
+        // 1. ï¿½ï¿½ï¿½Î¤@ï¿½à¦¨ [0, 1] ï¿½ï¿½ CV_32Fï¿½Aï¿½Aï¿½ï¿½ forward gamma ï¿½Ô¶}ï¿½tï¿½ï¿½
         cv::Mat inputMat;
         double restore_scale = 1.0;
         int orig_type = raw.type();
@@ -146,8 +146,8 @@ bool OnnxDenoiseRunner::run(cv::Mat& raw) {
         const float kGamma = 2.2f;
         apply_gamma_cv(inputMat, 1.0f / kGamma);
 
-        std::cerr << "aiDenoise: inputMat size = " << inputMat.cols << "x" << inputMat.rows
-            << ", channels = " << inputMat.channels() << ", type = " << inputMat.type() << std::endl;
+        // std::cerr << "aiDenoise: inputMat size = " << inputMat.cols << "x" << inputMat.rows
+        //     << ", channels = " << inputMat.channels() << ", type = " << inputMat.type() << std::endl;
 
         cv::Mat modelInput;
         if (inputMat.channels() == 1) {
@@ -185,8 +185,8 @@ bool OnnxDenoiseRunner::run(cv::Mat& raw) {
             std::vector<cv::Mat> raw4ch_vec = { chR, chG1, chG2, chB };
             cv::merge(raw4ch_vec, modelInput);
 
-            std::cerr << "aiDenoise: assembled raw4ch size = " << modelInput.cols << "x" << modelInput.rows
-                << ", channels = " << modelInput.channels() << std::endl;
+            // std::cerr << "aiDenoise: assembled raw4ch size = " << modelInput.cols << "x" << modelInput.rows
+            //     << ", channels = " << modelInput.channels() << std::endl;
         }
         else {
             modelInput = inputMat;
@@ -256,7 +256,7 @@ bool OnnxDenoiseRunner::run(cv::Mat& raw) {
 
         cv::Mat unpacked;
         unpack_nchw_to_bayer(floatResults, outH, outW, unpacked);
-        // 2. ±À½×§¹¥ý¤Ï gamma ¦^½u©Ê°ì¡A¦A¨Ì­ì¥»«¬§OÁÙ­ì¤Ø«×
+        // 2. ï¿½ï¿½ï¿½×§ï¿½ï¿½ï¿½ï¿½ï¿½ gamma ï¿½^ï¿½uï¿½Ê°ï¿½Aï¿½Aï¿½Ì­ì¥»ï¿½ï¿½ï¿½Oï¿½Ù­ï¿½Ø«ï¿½
         apply_gamma_cv(unpacked, kGamma);
 
         if (orig_type == CV_32F) {

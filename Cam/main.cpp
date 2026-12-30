@@ -89,22 +89,38 @@ int main() {
         return -1;
     }
 
-    ISP_SetParamBool(ctx, "DoWhiteBlackLevel", true);
-    ISP_SetParamBool(ctx, "DoAWB", true);
-    ISP_SetParamBool(ctx, "DoDenoise", true);
-    ISP_SetParamBool(ctx, "DoNormalize", true);
-    ISP_SetParamBool(ctx, "DoDemosaic", true);
-    ISP_SetParamBool(ctx, "DoCCM", true);
-    ISP_SetParamBool(ctx, "DoGamma", true);
-    ISP_SetParamBool(ctx, "DoSharpen", true);
+    ISP_Denoise_Method denoiseModel = ISP_Denoise_Method::Denoise_Default;
 
-    ISP_SetParamAWB(ctx, static_cast<ISP_AWB_Method>(1));
-    ISP_SetParamDenoise(ctx, static_cast<ISP_Denoise_Method>(3));
+    ISP_SetParamBool(ctx, ISP_BoolParamKey::DO_WBL, true);
+    ISP_SetParamBool(ctx, ISP_BoolParamKey::DO_AWB, true);
+    ISP_SetParamBool(ctx, ISP_BoolParamKey::DO_DENOISE, true);
+    ISP_SetParamBool(ctx, ISP_BoolParamKey::DO_NORMALIZE, true);
+    ISP_SetParamBool(ctx, ISP_BoolParamKey::DO_DEMOSAIC, true);
+    ISP_SetParamBool(ctx, ISP_BoolParamKey::DO_CCM, true);
+    ISP_SetParamBool(ctx, ISP_BoolParamKey::DO_GAMMA, true);
+    ISP_SetParamBool(ctx, ISP_BoolParamKey::DO_SHARPEN, true);
+
+
+    ISP_SetParamAWB(ctx, ISP_AWB_Method::AWB_Default);
+    ISP_SetParamDenoise(ctx, denoiseModel);
+
+
 
     const int black = 63;
     const int white = 1023;
-    // const char* modelPath = "../model_fp16.onnx"; // 建議改用明確路徑，避免依賴執行目錄
-    const char* modelPath = "../BuildEngine/model_fp16.engine"; // 建議改用明確路徑，避免依賴執行目錄
+    
+    const char* modelPath = nullptr;
+    switch (denoiseModel)
+    {
+        case ISP_Denoise_Method::AI_TensorRT:
+            modelPath = "../BuildEngine/model_fp16.engine";
+            break;
+        case ISP_Denoise_Method::AI_ONNX:
+            modelPath = "../model_fp16.onnx";
+            break;
+        default:
+            modelPath = "";
+    }
 
     float cam_mul[3] = {1.0f, 1.0f, 1.0f};
     std::vector<float> ccm_buf = {
@@ -123,26 +139,30 @@ int main() {
 
 
     using Clock = std::chrono::steady_clock;
-    auto prev_time = Clock::now();
-    double smoothed_fps = 0.0;
     bool has_prev_time = false;
+    Clock::time_point prev_time{};
+
+    double smoothed_fps = 0.0;
     int frame_idx = 0;
     cv::Mat raw_roi_32f;
-
     while (true) {
 
         auto now = Clock::now();
-        double dt = std::chrono::duration<double>(now - prev_time).count();
-        prev_time = now;
-        if (dt > 1e-6) {
-            double inst_fps = 1.0 / dt;
-            smoothed_fps = (smoothed_fps == 0.0)
-                ? inst_fps
-                : (smoothed_fps * 0.9 + inst_fps * 0.1);
+        double dt = 0.0;
+        if (has_prev_time) {
+            dt = std::chrono::duration<double>(now - prev_time).count();
+            if (dt > 1e-4) { // 擋掉微秒級抖動（視預期上限調整，例如 1000 FPS -> 1e-3）
+                double inst_fps = 1.0 / dt;
+                smoothed_fps = (smoothed_fps <= 0.0)
+                    ? inst_fps
+                    : (smoothed_fps * 0.9 + inst_fps * 0.1);
+            }
         }
+        prev_time = now;
+        has_prev_time = true;
 
         auto t0 = Clock::now();
-        if (!v4l2_capture_grab_roi_f32(cap, 640, 480, raw_roi_32f)) {
+        if (!v4l2_capture_grab_roi_f32(cap, 768, 576, raw_roi_32f)) {
             break;
         }
         auto t1 = Clock::now();
@@ -163,10 +183,11 @@ int main() {
 
 
         ISP_Mat out_bgr32{};
-        ISP_ErrCode err = ISP_Measure(
+        ISP_StageTimingsMs out_timings;
+        ISP_ErrCode err = ISP_Measure_GPU(
             ctx, &raw, &out_bgr32,
-            raw_roi_32f.cols, raw_roi_32f.rows, black, white, 0.3,
-            cam_mul, &ccm, modelPath
+            raw_roi_32f.cols, raw_roi_32f.rows, black, white, 0.2,
+            cam_mul, &ccm, modelPath, &out_timings
         );
         auto t2 = Clock::now();
         
@@ -189,7 +210,7 @@ int main() {
         }
         free_isp_mat_data(&out_bgr32);
     
-        if (frame_idx % 30 == 0) {
+        if (frame_idx % 10 == 0) {
             std::cout << std::fixed << std::setprecision(2)
                       << "[F" << frame_idx << "] FPS=" << smoothed_fps
                       << " (dt=" << dt * 1000.0 << "ms)"

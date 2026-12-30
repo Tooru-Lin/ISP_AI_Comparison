@@ -1,5 +1,5 @@
-#if defined(ENABLE_CUDA)
 #include "isp.h"
+#if defined(ENABLE_CUDA)
 
 #include "isp_gpu_context.h"
 #include <cuda_runtime.h>
@@ -41,7 +41,7 @@ namespace {
             return true;
         }
 
-        // ¤Ø¤oÅÜ§ó©Î­º¦¸ªì©l¤Æ¡G¥ı²MÂÂªº¦A­«°t
+        // ï¿½Ø¤oï¿½Ü§ï¿½Î­ï¿½ï¿½ï¿½ï¿½ï¿½lï¿½Æ¡Gï¿½ï¿½ï¿½Mï¿½Âªï¿½ï¿½Aï¿½ï¿½ï¿½t
         destroy_gpu_context_impl(ctx);
 
         ctx.width = width;
@@ -114,7 +114,7 @@ namespace {
         return (static_cast<float>(bin) + 0.5f) * bin_width;
     }
 
-    // §â d_raw ªº P50 ¹ï»ô¨ì norm_target¡A¨Ã¦^¶Ç®M¥Îªº gain¡]¥¢±Ñ©ÎµL»İÁY©ñ¦^¶Ç 1.0f¡^
+    // ï¿½ï¿½ d_raw ï¿½ï¿½ P50 ï¿½ï¿½ï¿½ï¿½ï¿½ norm_targetï¿½Aï¿½Ã¦^ï¿½Ç®Mï¿½Îªï¿½ gainï¿½]ï¿½ï¿½ï¿½Ñ©ÎµLï¿½ï¿½ï¿½Yï¿½ï¿½^ï¿½ï¿½ 1.0fï¿½^
     float apply_p50_normalize_cuda(
         float* d_raw, int width, int height,
         float norm_target, cudaStream_t stream,
@@ -164,10 +164,31 @@ ISP_ErrCode ISP::measure_gpu_path(
     if (!ensure_gpu_context_impl(ctx, width, height)) {
         return ISP_ErrCode::Exception;
     }
+    if (ctx.h_raw == nullptr || ctx.d_raw_in == nullptr || ctx.h_bgr == nullptr || ctx.d_bgr_a == nullptr) {
+        return ISP_ErrCode::Exception;
+    }
+
     using clock = std::chrono::steady_clock;
     const auto t_total_start = clock::now();
 
-    GpuPipelineEvents ev(ctx.stream);
+    GpuPipelineEvents* ev = ctx.events.get();
+    const bool ev_ready = (ev != nullptr && ev->ok && ctx.stream != nullptr);
+
+    auto ev_start = [&](GpuEventPair GpuPipelineEvents::* field, bool enabled) {
+        if (ev_ready && enabled) {
+            record_start(ev->*field, ctx.stream, true);
+        }
+    };
+    auto ev_stop = [&](GpuEventPair GpuPipelineEvents::* field, bool enabled) {
+        if (ev_ready && enabled) {
+            record_stop(ev->*field, ctx.stream, true);
+        }
+    };
+    auto ev_elapsed = [&](GpuEventPair GpuPipelineEvents::* field, bool enabled) -> double {
+        if (!ev_ready || !enabled) return 0.0;
+        return elapsed_ms(ev->*field, true);
+    };
+
     ISP_StageTimingsMs timings{};
 
     const auto t_h2d_cpu0 = clock::now();
@@ -178,51 +199,54 @@ ISP_ErrCode ISP::measure_gpu_path(
             raw32.ptr<const float>(y),
             row_bytes);
     }
-    record_start(ev.h2d, ctx.stream, ev.ok);
+    ev_start(&GpuPipelineEvents::h2d, true);
     if (cudaMemcpyAsync(ctx.d_raw_in, ctx.h_raw, ctx.raw_bytes(),
         cudaMemcpyHostToDevice, ctx.stream) != cudaSuccess) {
+        ev_stop(&GpuPipelineEvents::h2d, true);
         return ISP_ErrCode::Exception;
     }
-    record_stop(ev.h2d, ctx.stream, ev.ok);
+    ev_stop(&GpuPipelineEvents::h2d, true);
     const double h2d_cpu_ms = std::chrono::duration<double, std::milli>(clock::now() - t_h2d_cpu0).count();
 
     float* d_raw_cur = ctx.d_raw_in;
-    // 1. WBL¡]in-place on d_raw_cur¡^
+    // 1. WBLï¼ˆin-place on d_raw_curï¼‰
     const bool run_wbl = getParamBool(ISP_BoolParamKey::DO_WBL);
-    record_start(ev.wbl, ctx.stream, ev.ok && run_wbl);
+    ev_start(&GpuPipelineEvents::wbl, run_wbl);
     if (run_wbl) {
         isp_gpu::launch_wbl_cuda(d_raw_cur, width, height, black, white, ctx.stream);
     }
-    record_stop(ev.wbl, ctx.stream, ev.ok && run_wbl);
+    ev_stop(&GpuPipelineEvents::wbl, run_wbl);
 
-    // 2. Bayer Gain / AWB¡]¨Ì¹ê»Ú CFA ±Æ¦C¶ñ¤J 2x2 gain¡^
-    const bool  run_awb = getParamBool(ISP_BoolParamKey::DO_AWB) && cam_mul.size() >= 3;
-    record_start(ev.awb, ctx.stream, ev.ok && run_awb);
+    // 2. Bayer Gain / AWBï¼ˆä¾ CFA æ’åˆ—å¥—ç”¨ 2x2 gainï¼‰
+    const bool run_awb = getParamBool(ISP_BoolParamKey::DO_AWB) && cam_mul.size() >= 3;
+    ev_start(&GpuPipelineEvents::awb, run_awb);
     if (run_awb) {
         const float g_ref = (cam_mul[1] > 0.0f) ? cam_mul[1] : 1.0f;
         isp_gpu::BayerGain2x2 gain{cam_mul[0] / g_ref, 1.0f, 1.0f, cam_mul[2] / g_ref};
         isp_gpu::launch_bayer_gain_cuda(d_raw_cur, width, height, gain, ctx.stream);
     }
-    record_stop(ev.awb, ctx.stream, ev.ok && run_awb);
+    ev_stop(&GpuPipelineEvents::awb, run_awb);
 
-    // 3. Normalize¡]­Y Norm_Target > 0¡Aµ¥»ù©ó¥Î gain = Norm_Target °µÁY©ñ¡^
+    // 3. Normalizeï¼ˆè‹¥ Norm_Target > 0ï¼Œå¥—ç”¨ gain = Norm_Target ç¸®æ”¾ï¼‰
     float norm_gain_applied = 1.0f;
     bool did_normalize = false;
 
     const bool run_norm = getParamBool(ISP_BoolParamKey::DO_NORMALIZE) && Norm_Target > 0.0f;
-    record_start(ev.normalize, ctx.stream, ev.ok && run_norm);
+    ev_start(&GpuPipelineEvents::normalize, run_norm);
     if (run_norm) {
         norm_gain_applied = apply_p50_normalize_cuda(
             d_raw_cur, width, height, Norm_Target, ctx.stream, /*max_val=*/1.0f);
         did_normalize = true;
     }
-    record_stop(ev.normalize, ctx.stream, ev.ok&& run_norm);
+    ev_stop(&GpuPipelineEvents::normalize, run_norm);
+    (void)norm_gain_applied;
+    (void)did_normalize;
 
-    
-    // 4. TensorRT Denoise¡]¥ı¥Î¦w¥ş¨¾§b¡A¤ŞÀº±µ¦n«á¿é¥X¼g¤J ctx.d_raw_out¡^
+    // 4. Denoiseï¼ˆè¼¸å‡ºå¯«å…¥ ctx.d_raw_outï¼‰
     bool denoise_used_fallback = false;
-    const bool run_denoise = getParamBool(ISP_BoolParamKey::DO_NORMALIZE);
-    record_start(ev.denoise, ctx.stream, ev.ok && run_denoise);
+    const bool run_denoise = getParamBool(ISP_BoolParamKey::DO_DENOISE);
+    ev_start(&GpuPipelineEvents::denoise, run_denoise);
+
     if (run_denoise) {
         const ISP_Denoise_Method method = getParamDenoise();
         bool denoised_on_gpu = false;
@@ -237,7 +261,11 @@ ISP_ErrCode ISP::measure_gpu_path(
                 denoised_on_gpu = true;
             }
             else {
-                std::cerr << "[GPU Denoise] TRT °õ¦æ¥¢±Ñ¡A§ï¨«³Æ´©" << std::endl;
+                static bool logged_trt_fallback = false;
+                if (!logged_trt_fallback) {
+                    std::cerr << "[TRT Denoise] å¤±æ•—ï¼Œé™ç´šåŸ·è¡Œ Bilateral æ›¿æ›" << std::endl;
+                    logged_trt_fallback = true;
+                }
             }
             break;
         }
@@ -249,7 +277,11 @@ ISP_ErrCode ISP::measure_gpu_path(
                 denoised_on_gpu = true;
             }
             else {
-                std::cerr << "[GPU Denoise] ONNX GPU °õ¦æ¥¢±Ñ¡A§ï¨«³Æ´©" << std::endl;
+                static bool logged_onnx_fallback = false;
+                if (!logged_onnx_fallback) {
+                    std::cerr << "[ONNX Denoise] ç„¡ GPU EP, é€€å› CPU åŸ·è¡Œ" << std::endl;
+                    logged_onnx_fallback = true;
+                }
             }
             break;
         }
@@ -283,84 +315,80 @@ ISP_ErrCode ISP::measure_gpu_path(
                 cudaMemcpyAsync(
                     ctx.d_raw_out, host_raw.data, raw_bytes,
                     cudaMemcpyHostToDevice, ctx.stream);
+                cudaStreamSynchronize(ctx.stream);
                 d_raw_cur = ctx.d_raw_out;
                 denoised_on_gpu = true;
+                denoise_used_fallback = true;
             }
         }
     }
-    record_stop(ev.denoise, ctx.stream, ev.ok && run_denoise);
+    ev_stop(&GpuPipelineEvents::denoise, run_denoise);
+    (void)denoise_used_fallback;
 
-
-
-    // 5. Demosaic¡]RAW -> BGR¡A¼g¤J d_bgr_a¡^
+    // 5. Demosaicï¼ˆRAW -> BGRï¼Œå¯«å…¥ d_bgr_aï¼‰
     float* d_bgr_cur = ctx.d_bgr_a;
     const bool run_demosaic = getParamBool(ISP_BoolParamKey::DO_DEMOSAIC);
-    record_start(ev.demosaic, ctx.stream, ev.ok && run_demosaic);
+    ev_start(&GpuPipelineEvents::demosaic, run_demosaic);
     if (run_demosaic) {
         isp_gpu::launch_demosaic_rggb_cuda(d_raw_cur, d_bgr_cur, width, height, ctx.stream);
     }
-    record_stop(ev.demosaic, ctx.stream, ev.ok&& run_demosaic);
+    ev_stop(&GpuPipelineEvents::demosaic, run_demosaic);
 
-    // 6. CCM + Gamma¡]ping-pong ¤Á´«¡AÁ×§K­ì¦aÅª¼g¥´¬[¡^
+    // 6. CCM + Gammaï¼ˆping-pong ç·©è¡ï¼Œé¿å…åŒå€è®€å¯«è¡çªï¼‰
     const bool run_ccm = getParamBool(ISP_BoolParamKey::DO_CCM) && !cam_rgb.empty() && cam_rgb.rows == 3 && cam_rgb.cols == 3;
     const bool run_gamma = getParamBool(ISP_BoolParamKey::DO_GAMMA);
+    const bool run_ccm_gamma = run_ccm || run_gamma;
     cv::Mat ccm_f32;
     const float* ccm_ptr = nullptr;
-    record_start(ev.demosaic, ctx.stream, ev.ok && run_demosaic);
+    ev_start(&GpuPipelineEvents::ccm_gamma, run_ccm_gamma);
     if (run_ccm) {
         cam_rgb.convertTo(ccm_f32, CV_32FC1);
         if (!ccm_f32.isContinuous()) ccm_f32 = ccm_f32.clone();
         ccm_ptr = ccm_f32.ptr<const float>();
     }
-    if (run_ccm || run_gamma) {
+    if (run_ccm_gamma && ctx.d_bgr_b != nullptr) {
         float* d_bgr_next = (d_bgr_cur == ctx.d_bgr_a) ? ctx.d_bgr_b : ctx.d_bgr_a;
         isp_gpu::launch_ccm_gamma_cuda(
             d_bgr_cur, d_bgr_next, width, height,
             ccm_ptr, run_ccm, 2.2f, run_gamma, ctx.stream);
         d_bgr_cur = d_bgr_next;
     }
-    record_stop(ev.demosaic, ctx.stream, ev.ok && run_demosaic);
+    ev_stop(&GpuPipelineEvents::ccm_gamma, run_ccm_gamma);
 
-    // 7. Sharpen + Clamp¡]¦A¤Á¤@¦¸ ping-pong¡^
+    // 7. Sharpen + Clampï¼ˆping-pongï¼‰
     const bool run_sharpen = getParamBool(ISP_BoolParamKey::DO_SHARPEN);
-    record_start(ev.sharpen, ctx.stream, ev.ok && run_sharpen);
-    if (run_demosaic) {
+    ev_start(&GpuPipelineEvents::sharpen, run_sharpen);
+    if (run_sharpen && ctx.d_bgr_b != nullptr) {
         float* d_bgr_next = (d_bgr_cur == ctx.d_bgr_a) ? ctx.d_bgr_b : ctx.d_bgr_a;
         isp_gpu::launch_sharpen_clamp_cuda(d_bgr_cur, d_bgr_next, width, height, 0.5f, true, ctx.stream);
         d_bgr_cur = d_bgr_next;
     }
-    record_stop(ev.sharpen, ctx.stream, ev.ok&& run_sharpen);
+    ev_stop(&GpuPipelineEvents::sharpen, run_sharpen);
 
-    // D2H §ï·h d_bgr_cur¡]¤£¬O¼g¦º ctx.d_bgr_a¡^
+    // 8. D2Hï¼ˆæ‹·å›ç›®å‰æœ€æ–°çš„ d_bgr_curï¼‰
+    ev_start(&GpuPipelineEvents::d2h, true);
     if (cudaMemcpyAsync(ctx.h_bgr, d_bgr_cur, ctx.bgr_bytes(),
         cudaMemcpyDeviceToHost, ctx.stream) != cudaSuccess) {
+        ev_stop(&GpuPipelineEvents::d2h, true);
         return ISP_ErrCode::Exception;
     }
-    if (cudaStreamSynchronize(ctx.stream) != cudaSuccess) {
-        return ISP_ErrCode::Exception;
-    }
-    record_start(ev.d2h, ctx.stream, ev.ok);
-    if (cudaMemcpyAsync(ctx.h_bgr, ctx.d_bgr_a, ctx.bgr_bytes(),
-        cudaMemcpyDeviceToHost, ctx.stream) != cudaSuccess) {
-        return ISP_ErrCode::Exception;
-    }
-    record_stop(ev.d2h, ctx.stream, ev.ok);
+    ev_stop(&GpuPipelineEvents::d2h, true);
 
     if (cudaStreamSynchronize(ctx.stream) != cudaSuccess) {
         return ISP_ErrCode::Exception;
     }
 
-    timings.h2d_or_pack = ev.ok ? elapsed_ms(ev.h2d, true) : h2d_cpu_ms;
-    timings.wbl = elapsed_ms(ev.wbl, run_wbl);
-    timings.awb = elapsed_ms(ev.awb, run_awb);
-    timings.normalize = elapsed_ms(ev.normalize, run_norm);
-    timings.denoise = elapsed_ms(ev.denoise, run_denoise);
-    timings.demosaic = elapsed_ms(ev.demosaic, run_demosaic);
-    timings.ccm = elapsed_ms(ev.ccm_gamma, run_ccm || run_gamma);
-    timings.sharpen = elapsed_ms(ev.sharpen, run_sharpen);
-    timings.d2h_or_convert = elapsed_ms(ev.d2h, true);
+    timings.h2d_or_pack = ev_ready ? ev_elapsed(&GpuPipelineEvents::h2d, true) : h2d_cpu_ms;
+    timings.wbl = ev_elapsed(&GpuPipelineEvents::wbl, run_wbl);
+    timings.awb = ev_elapsed(&GpuPipelineEvents::awb, run_awb);
+    timings.normalize = ev_elapsed(&GpuPipelineEvents::normalize, run_norm);
+    timings.denoise = ev_elapsed(&GpuPipelineEvents::denoise, run_denoise);
+    timings.demosaic = ev_elapsed(&GpuPipelineEvents::demosaic, run_demosaic);
+    timings.ccm = ev_elapsed(&GpuPipelineEvents::ccm_gamma, run_ccm_gamma);
+    timings.sharpen = ev_elapsed(&GpuPipelineEvents::sharpen, run_sharpen);
+    timings.d2h_or_convert = ev_elapsed(&GpuPipelineEvents::d2h, true);
 
-    // Host ºİ§â h_bgr «ş¦^ bgr32
+    // Host ç«¯å°‡ h_bgr æ‹·å› bgr32
     const auto t_bgr0 = clock::now();
 
     if (bgr32.empty() || bgr32.rows != height || bgr32.cols != width || bgr32.type() != CV_32FC3) {
@@ -377,8 +405,7 @@ ISP_ErrCode ISP::measure_gpu_path(
     timings.d2h_or_convert += std::chrono::duration<double, std::milli>(clock::now() - t_bgr0).count();
     timings.total_ms = std::chrono::duration<double, std::milli>(clock::now() - t_total_start).count();
 
-    if (out_timings)
-    {
+    if (out_timings) {
         *out_timings = timings;
     }
     return ISP_ErrCode::OK;
@@ -399,7 +426,7 @@ ISP_ErrCode ISP::measure_gpu_path(
         Norm_Target, cam_mul, cam_rgb, modelPath, out_timings , *gpu_ctx_);
 }
 
-#else // Windows µL CUDA ©Î¥¼¶} ENABLE_CUDA
+#else // Windows ï¿½L CUDA ï¿½Î¥ï¿½ï¿½} ENABLE_CUDA
 
 ISP_ErrCode ISP::measure_gpu_path(
     cv::Mat& raw32, cv::Mat& bgr32,

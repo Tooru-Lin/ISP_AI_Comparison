@@ -1,0 +1,25 @@
+{
+  "cmake.buildDirectory": "${workspaceFolder}/build",
+  "cmake.configureArgs": [
+    "-DBUILD_ISP_TEST=ON",
+    "-DENABLE_CUDA=ON",
+    "-DENABLE_TENSORRT=ON",
+    "-DONNXRUNTIME_ROOT=/opt/onnxruntime"
+  ],
+  "cmake.exportCompileCommandsFile": true,
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
+  "C_Cpp.default.includePath": [
+    "${workspaceFolder}/isp_traditional",
+    "${workspaceFolder}",
+    "/usr/include/opencv4",
+    "/opt/onnxruntime/include",
+    "/usr/local/cuda/include",
+    "/usr/include/aarch64-linux-gnu"
+  ],
+  "C_Cpp.default.defines": [
+    "ENABLE_CUDA",
+    "ENABLE_ONNXRUNTIME",
+    "ENABLE_TENSORRT"
+  ],
+  "C_Cpp.default.intelliSenseMode": "linux-gcc-arm64"
+}

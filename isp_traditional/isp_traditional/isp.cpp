@@ -517,7 +517,7 @@ ISP_ErrCode ISP::applyAWBGain(cv::Mat& raw32, int height, int width, double gain
 
 // 改用 Bilateral Filter（雙邊濾波） 能將處理時間從數秒直接降至 數毫秒（ms） 等級，同時有效避免高斯模糊帶來的邊緣破壞。
 // 在 Bayer RAW 的 4 子通道架構下，結合 OpenMP 對 4 個 Channel 併行處理，可以直接套用以下重構程式碼：
-ISP_ErrCode ISP::Denoise_Bilateral(cv::Mat& raw, float sigmaColor, float sigmaSpace) {
+ISP_ErrCode ISP::Denoise_Bilateral(cv::Mat& raw, int d, float sigmaColor, float sigmaSpace) {
     try {
         if (raw.empty()) return ISP_ErrCode::EmptyImage;
         if (raw.depth() != CV_32F || raw.channels() != 1) return ISP_ErrCode::InvalidInput;
@@ -562,7 +562,7 @@ ISP_ErrCode ISP::Denoise_Bilateral(cv::Mat& raw, float sigmaColor, float sigmaSp
         for (int c = 0; c < 4; ++c) {
             cv::Mat denoised;
             // d = 5 (5x5 視窗)，速度與邊緣保持最佳平衡
-            cv::bilateralFilter(channels[c], denoised, 5, sigmaColor, sigmaSpace);
+            cv::bilateralFilter(channels[c], denoised, d, sigmaColor, sigmaSpace);
             channels[c] = denoised;
         }
 
@@ -691,8 +691,8 @@ ISP_ErrCode ISP::setAiDenoiseModel(const char* modelPath)
         return get_shared_onnx_denoise_runner().load(modelPath) ? ISP_ErrCode::OK : ISP_ErrCode::DemosaicFailed;
     }
     catch (const std::exception& e) {
-        std::cerr << "[AI Demosaic] Model loading failed: " << e.what() << std::endl;
-        return ISP_ErrCode::DemosaicFailed;
+        std::cerr << "[AI AiDenoise] Model loading failed: " << e.what() << std::endl;
+        return ISP_ErrCode::DenoiseFailed;
     }
     //try {
 
@@ -1049,11 +1049,7 @@ ISP_ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
 
     struct ISP::TrtDenoiseImpl {
         TrtLogger logger;
-        std::unique_ptr<
-            
-            
-            
-            1::IRuntime> runtime;
+        std::unique_ptr<nvinfer1::IRuntime> runtime;
         std::unique_ptr<nvinfer1::ICudaEngine> engine;
         std::unique_ptr<nvinfer1::IExecutionContext> context;
         cudaStream_t stream = nullptr;
@@ -1150,6 +1146,7 @@ ISP_ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
         gammaCorrection(raw, 2.2f);
 
         std::vector<float> host_in;
+        
         int h2 = 0, w2 = 0;
         if (!packBayerToNchw(raw, host_in, h2, w2)) {
             gammaCorrection(raw, 1.0f / 2.2f);
@@ -1205,7 +1202,7 @@ ISP_ErrCode ISP::aiDenoiseWithModel(cv::Mat& raw, const char* modelPath)
     }
 
     ISP_ErrCode ISP::aiDenoiseWithEngine(cv::Mat& raw, const char* enginePath) {
-        ErrCode ec = setAiDenoiseEngine(enginePath);
+        ISP_ErrCode ec = setAiDenoiseEngine(enginePath);
         if (ec != ISP_ErrCode::OK) return ec;
         return aiDenoiseTrt(raw);
 }

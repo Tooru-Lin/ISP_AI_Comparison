@@ -15,7 +15,7 @@ struct GpuPipelineEvents {
     GpuEventPair normalize;
     GpuEventPair denoise;
     GpuEventPair demosaic;
-    GpuEventPair ccm_gamma; // ­Y©î¶}´N§ï¦¨ ccm / gamma ¦U¤@²Õ
+    GpuEventPair ccm_gamma; // ï¿½Yï¿½ï¿½}ï¿½Nï¿½ï¦¨ ccm / gamma ï¿½Uï¿½@ï¿½ï¿½
     GpuEventPair sharpen;
     GpuEventPair d2h;
     bool ok = false;
@@ -43,15 +43,40 @@ struct GpuPipelineEvents {
 };
 
 inline void record_start(const GpuEventPair& p, cudaStream_t s, bool enabled) {
-    if (enabled && p.start) cudaEventRecord(p.start, s);
+    if (!enabled || !p.start) return;
+    cudaError_t err = cudaEventRecord(p.start, s);
+    if (err != cudaSuccess) {
+        static bool logged = false;
+        if (!logged) {
+            std::cerr << "[Event][record_start] " << cudaGetErrorString(err)
+                      << " start=" << static_cast<const void*>(p.start)
+                      << " stream=" << static_cast<const void*>(s) << "\n";
+            logged = true;
+        }
+    }
 }
+
 inline void record_stop(const GpuEventPair& p, cudaStream_t s, bool enabled) {
-    if (enabled && p.stop) cudaEventRecord(p.stop, s);
+    if (!enabled || !p.stop) return;
+    cudaError_t err = cudaEventRecord(p.stop, s);
+    if (err != cudaSuccess) {
+        static bool logged = false;
+        if (!logged) {
+            std::cerr << "[Event][record_stop] " << cudaGetErrorString(err)
+                      << " stop=" << static_cast<const void*>(p.stop)
+                      << " stream=" << static_cast<const void*>(s) << "\n";
+            logged = true;
+        }
+    }
 }
+
 inline double elapsed_ms(const GpuEventPair& p, bool enabled) {
     if (!enabled || !p.start || !p.stop) return 0.0;
     float ms = 0.0f;
-    if (cudaEventElapsedTime(&ms, p.start, p.stop) != cudaSuccess) return 0.0;
+    cudaError_t err = cudaEventElapsedTime(&ms, p.start, p.stop);
+    if (err != cudaSuccess) {
+        return 0.0;
+    }
     return static_cast<double>(ms);
 }
 
@@ -62,15 +87,17 @@ struct GpuIspContext {
 
     cudaStream_t stream = nullptr;
 
-    // Pinned Host¡]¥[³t H2D / D2H¡^
+    // Pinned Hostï¿½]ï¿½[ï¿½t H2D / D2Hï¿½^
     float* h_raw = nullptr;
     float* h_bgr = nullptr;
 
-    // Device Buffers¡]Bayer °ì + BGR °ì¦U¯d ping-pong¡AÁ×§K«D­ì¦aÂÐ¼g¡^
+    // Device Buffersï¿½]Bayer ï¿½ï¿½ + BGR ï¿½ï¿½Uï¿½d ping-pongï¿½Aï¿½×§Kï¿½Dï¿½ï¿½aï¿½Ð¼gï¿½^
     float* d_raw_in  = nullptr;
     float* d_raw_out = nullptr;
     float* d_bgr_a   = nullptr;
     float* d_bgr_b   = nullptr;
+
+    std::unique_ptr<GpuPipelineEvents> events;
 
     size_t raw_bytes() const { return static_cast<size_t>(width) * height * sizeof(float); }
     size_t bgr_bytes() const { return raw_bytes() * 3; }

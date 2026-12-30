@@ -3,9 +3,9 @@ import tensorrt as trt
 ONNX_PATH = "../model_fp16.onnx"
 ENGINE_PATH = "../BuildEngine/model_fp16.engine"
 
-MIN_HW = (240, 320)
-OPT_HW = (256, 352)
-MAX_HW = (512, 688)
+MIN_HW = (240, 320)   # 640 x 480
+OPT_HW = (288, 384)   # 768 x 576
+MAX_HW = (384, 512)   # 1024 x 768
 
 logger = trt.Logger(trt.Logger.WARNING)
 builder = trt.Builder(logger)

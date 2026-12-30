@@ -1,6 +1,4 @@
 #pragma once
-
-#include <cuda_runtime.h>
 #include <opencv2/core.hpp>
 #include <memory>
 #include <mutex>
@@ -32,12 +30,12 @@ private:
     std::string input_name_;
     std::string output_name_;
 
-    // ¥Î pimpl ©Î void* Á×§K§â onnxruntime_cxx_api.h ¬ªº|¨ì©Ò¦³¼ÐÀYÀÉ
+    // ï¿½ï¿½ pimpl ï¿½ï¿½ void* ï¿½×§Kï¿½ï¿½ onnxruntime_cxx_api.h ï¿½ï¿½ï¿½|ï¿½ï¿½Ò¦ï¿½ï¿½ï¿½ï¿½Yï¿½ï¿½
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
 
-// ¸ó¼Ò²Õ¦@¥Îªº³æ¨Ò¦s¨úÂI¡]ISP.cpp »P isp_gpu_onnx.cpp ³£¨«³oÁû¡^
+// ï¿½ï¿½Ò²Õ¦@ï¿½Îªï¿½ï¿½ï¿½Ò¦sï¿½ï¿½ï¿½Iï¿½]ISP.cpp ï¿½P isp_gpu_onnx.cpp ï¿½ï¿½ï¿½ï¿½ï¿½oï¿½ï¿½ï¿½^
 OnnxDenoiseRunner& get_shared_onnx_denoise_runner();
 
 void release_onnx_denoise_cuda_cache();
