@@ -61,6 +61,11 @@ namespace {
         if (cudaMalloc(reinterpret_cast<void**>(&ctx.d_bgr_a), b_bytes) != cudaSuccess) goto fail;
         if (cudaMalloc(reinterpret_cast<void**>(&ctx.d_bgr_b), b_bytes) != cudaSuccess) goto fail;
 
+        ctx.events = std::make_unique<GpuPipelineEvents>(ctx.stream);
+        if (!ctx.events || !ctx.events->ok) {
+            goto fail;
+        }
+
         ctx.initialized = true;
         return true;
 
@@ -191,7 +196,6 @@ ISP_ErrCode ISP::measure_gpu_path(
 
     ISP_StageTimingsMs timings{};
 
-    const auto t_h2d_cpu0 = clock::now();
     const size_t row_bytes = static_cast<size_t>(width) * sizeof(float);
     for (int y = 0; y < height; ++y) {
         std::memcpy(
@@ -206,7 +210,6 @@ ISP_ErrCode ISP::measure_gpu_path(
         return ISP_ErrCode::Exception;
     }
     ev_stop(&GpuPipelineEvents::h2d, true);
-    const double h2d_cpu_ms = std::chrono::duration<double, std::milli>(clock::now() - t_h2d_cpu0).count();
 
     float* d_raw_cur = ctx.d_raw_in;
     // 1. WBL（in-place on d_raw_cur）
@@ -378,7 +381,7 @@ ISP_ErrCode ISP::measure_gpu_path(
         return ISP_ErrCode::Exception;
     }
 
-    timings.h2d_or_pack = ev_ready ? ev_elapsed(&GpuPipelineEvents::h2d, true) : h2d_cpu_ms;
+    timings.h2d_or_pack = ev_elapsed(&GpuPipelineEvents::h2d, true);
     timings.wbl = ev_elapsed(&GpuPipelineEvents::wbl, run_wbl);
     timings.awb = ev_elapsed(&GpuPipelineEvents::awb, run_awb);
     timings.normalize = ev_elapsed(&GpuPipelineEvents::normalize, run_norm);

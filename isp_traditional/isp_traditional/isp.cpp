@@ -1475,23 +1475,24 @@ ISP_ErrCode ISP::gammaCorrection(cv::Mat& img, float gamma_val) {
 //   - ISP_ErrCode::Exception 例外發生
 //   - ISP_ErrCode::ISP_Unknown 未知錯誤
 // ========================================
-ISP_ErrCode ISP::sharpening(cv::Mat& img, double Sharpening_Level) {
+ISP_ErrCode ISP::sharpening(cv::Mat& img, double sharpening_level) {
     try {
-        // 防呆：檢查輸入
         if (img.empty()) {
             return ISP_ErrCode::EmptyImage;
         }
 
-        // 1. 建立高斯模糊版本
+        // 1. 對應 GPU 的 3x3 二項式模糊 ([1, 2, 1] / 4 ⊗ [1, 2, 1] / 4) + 邊緣複製
+        cv::Mat kernel_1d = (cv::Mat_<float>(1, 3) << 0.25f, 0.5f, 0.25f);
         cv::Mat blurred;
-        cv::GaussianBlur(img, blurred, cv::Size(0, 0), 3.0);
+        cv::sepFilter2D(img, blurred, img.depth(), kernel_1d, kernel_1d,
+                        cv::Point(-1, -1), 0.0, cv::BORDER_REPLICATE);
 
-        // 2. 計算差值並疊加 (Unsharp Mask)
-        cv::addWeighted(img, 1 + Sharpening_Level, blurred, -Sharpening_Level, 0, img);
+        // 2. Unsharp Mask: img + level * (img - blurred)
+        cv::addWeighted(img, 1.0 + sharpening_level, blurred, -sharpening_level, 0.0, img);
 
-        // 3. Clip 到 0~1 範圍
-        cv::threshold(img, img, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
-        cv::threshold(img, img, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
+        // 3. Clip 到 [0, 1]
+        cv::threshold(img, img, 0.0, 0.0, cv::THRESH_TOZERO);
+        cv::threshold(img, img, 1.0, 1.0, cv::THRESH_TRUNC);
 
         return ISP_ErrCode::OK;
     }

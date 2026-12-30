@@ -128,7 +128,7 @@ public:
     ISP_ErrCode gammaCorrection(cv::Mat& img, float gamma = 1);
 
     // 銳化
-    ISP_ErrCode sharpening(cv::Mat& img, double Sharpening_Level = 0);
+    ISP_ErrCode sharpening(cv::Mat& img, double sharpening_level = 0.5);
 
     // 壓縮與輸出
     ISP_ErrCode showPreview(const cv::Mat& img, const std::string& title, double scale = 1.0, bool autoContrast = true);

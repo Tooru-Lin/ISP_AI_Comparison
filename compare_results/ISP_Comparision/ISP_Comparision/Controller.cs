@@ -618,7 +618,7 @@ namespace ISP_Comparison
                         modelPath = GetModelPath(modelType);
                         if (!File.Exists(modelPath)) { ErrMsg = $"AI model file not found: {modelPath}"; }
 
-                        isp.ISP_SetParamDenoise(Denoise_Method.AI_ONNX);
+                        isp.ISP_SetParamDenoise(Denoise_Method.AI_TensorRT);
                         break;
                 }
 

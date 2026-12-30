@@ -773,20 +773,20 @@ namespace ISP_Comparison
             Label toneLabel = pipelineIndex == 1 ? lblToneTime1 : lblToneTime2;
             Label sharpenLabel = pipelineIndex == 1 ? lblSharpenTime1 : lblSharpenTime2;
 
-            SetTimingLabel(bwLabel, timings.Wbl);
-            SetTimingLabel(awbLabel, timings.Awb);
-            SetTimingLabel(denoiseLabel, timings.Denoise);
-            SetTimingLabel(demosaicLabel, timings.Demosaic);
-            SetTimingLabel(ccmLabel, timings.Ccm);
-            SetTimingLabel(toneLabel, timings.Gamma);
-            SetTimingLabel(sharpenLabel, timings.Sharpen);
+            SetTimingLabel(bwLabel, (int)Math.Round(timings.Wbl));
+            SetTimingLabel(awbLabel, (int)Math.Round(timings.Awb));
+            SetTimingLabel(denoiseLabel, (int)Math.Round(timings.Denoise));
+            SetTimingLabel(demosaicLabel, (int)Math.Round(timings.Demosaic));
+            SetTimingLabel(ccmLabel, (int)Math.Round(timings.Ccm));
+            SetTimingLabel(toneLabel, (int)Math.Round(timings.Gamma));
+            SetTimingLabel(sharpenLabel, (int)Math.Round(timings.Sharpen));
         }
 
-        private static void SetTimingLabel(Label label, double ms)
+        private static void SetTimingLabel(Label label, int ms)
         {
             if (label == null) return;
             bool isFinite = !double.IsNaN(ms) && !double.IsInfinity(ms);
-            label.Text = isFinite && ms >= 0 ? $"{(int)ms} ms" : "-";
+            label.Text = isFinite && ms >= 0 ? $"{ms} ms" : "-";
         }
 
         private void btn_P50Switch_Click(object sender, EventArgs e)

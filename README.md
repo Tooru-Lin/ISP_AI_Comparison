@@ -12,6 +12,7 @@ ISP_AI_Comparison
 ## 🗂 版本更新紀錄
 | 版號 | 更新內容 | 日期 |
 |:--------|:------------|------:|
+| v0.0.36.1230 | 1. Fix timing estimate problem in isp_gpu_context<br> | 2026/12/30 |
 | v0.0.35.1230 | 1. Successfully run cuda_isp and TensorRT on Jetson stream<br> | 2026/12/30 |
 | v0.0.34.1226 | 1. Successfully run cuda_isp on C# UI<br> | 2026/12/26 |
 | v0.0.33.1224 | 1. Successfully run entire cuda_isp and estimate computing time in traditional_isp module<br> | 2026/12/24 |

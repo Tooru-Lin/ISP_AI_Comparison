@@ -2,6 +2,8 @@
 #include <cuda_runtime.h>
 #include <cstddef>
 #include <cstdint>
+#include <iostream>
+#include <memory>
 
 struct GpuEventPair {
     cudaEvent_t start = nullptr;
