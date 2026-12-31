@@ -24,10 +24,16 @@ namespace isp_gpu {
         float gamma, bool do_gamma,
         cudaStream_t stream);
 
-    void launch_sharpen_clamp_cuda(const float* d_bgr_in, float* d_bgr_out,
+    void launch_sharpen_cuda(const float* d_bgr_in, float* d_bgr_out,
         int width, int height,
         float strength, bool do_sharpen,
         cudaStream_t stream);
+
+    void launch_clamp01_raw_cuda(float* d_raw,
+        int width, int height, cudaStream_t stream);
+    
+    void launch_clamp01_bgr_cuda(const float* d_bgr_in, float* d_bgr_out,
+        int width, int height, cudaStream_t stream);
 
     // 計算 [0, max_val] 範圍的 256-bin 直方圖（h_hist 長度為 256，函式內會同步）
     bool compute_raw_histogram_cuda(

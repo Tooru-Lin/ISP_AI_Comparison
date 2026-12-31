@@ -14,6 +14,75 @@
 
 namespace {
 
+    struct GpuTimingGuard {
+        enum Stage : int {
+            H2D = 0, WBL, AWB, NORM, DENOISE, DEMOSAIC, CCM_GAMMA, SHARPEN, D2H, COUNT
+        };
+        using Clock = std::chrono::steady_clock;
+
+        ISP_StageTimingsMs* dst = nullptr;
+        ISP_StageTimingsMs* timings = nullptr;
+        GpuPipelineEvents* events = nullptr;
+        cudaStream_t stream = nullptr;
+        Clock::time_point t_start{};
+        bool commit = true;
+        bool finalized = false;
+        bool done[COUNT]{};
+
+        GpuTimingGuard(ISP_StageTimingsMs* out_dst,
+            ISP_StageTimingsMs* out_timings,
+            GpuPipelineEvents* ev,
+            cudaStream_t s,
+            Clock::time_point start_tp)
+            : dst(out_dst), timings(out_timings), events(ev), stream(s), t_start(start_tp) {
+        }
+
+        GpuTimingGuard(const GpuTimingGuard&) = delete;
+        GpuTimingGuard& operator=(const GpuTimingGuard&) = delete;
+
+        void mark_done(Stage s) { done[s] = true; }
+
+        // 讓 return 前也能先拿到算好的 timings；若沒手動呼叫，解構子會自動補做
+        void finalize() {
+            if (finalized) return;
+            finalized = true;
+
+            if (timings == nullptr) return;
+
+            if (events != nullptr && events->ok && stream != nullptr) {
+                if (cudaStreamSynchronize(stream) == cudaSuccess) {
+                    timings->h2d_or_pack += elapsed(events->h2d, done[H2D]);
+                    timings->wbl += elapsed(events->wbl, done[WBL]);
+                    timings->awb += elapsed(events->awb, done[AWB]);
+                    timings->normalize += elapsed(events->normalize, done[NORM]);
+                    timings->denoise += elapsed(events->denoise, done[DENOISE]);
+                    timings->demosaic += elapsed(events->demosaic, done[DEMOSAIC]);
+                    timings->ccm += elapsed(events->ccm_gamma, done[CCM_GAMMA]);
+                    timings->sharpen += elapsed(events->sharpen, done[SHARPEN]);
+                    timings->d2h_or_convert += elapsed(events->d2h, done[D2H]);
+                }
+            }
+
+            timings->total_ms =
+                std::chrono::duration<double, std::milli>(Clock::now() - t_start).count();
+
+            if (commit && dst != nullptr) {
+                *dst = *timings;
+            }
+        }
+
+        ~GpuTimingGuard() {
+            finalize();
+        }
+
+    private:
+        static float elapsed(const GpuEventPair& p, bool ok_to_read) {
+            if (!ok_to_read || !p.start || !p.stop) return 0.0f;
+            float ms = 0.0f;
+            return (cudaEventElapsedTime(&ms, p.start, p.stop) == cudaSuccess) ? ms : 0.0f;
+        }
+    };
+
     void destroy_gpu_context_impl(GpuIspContext& ctx) {
         if (ctx.stream) {
             cudaStreamSynchronize(ctx.stream);
@@ -178,6 +247,8 @@ ISP_ErrCode ISP::measure_gpu_path(
 
     GpuPipelineEvents* ev = ctx.events.get();
     const bool ev_ready = (ev != nullptr && ev->ok && ctx.stream != nullptr);
+    ISP_StageTimingsMs timings{};
+    GpuTimingGuard timing_guard(out_timings, &timings, ev, ctx.stream, t_total_start);
 
     auto ev_start = [&](GpuEventPair GpuPipelineEvents::* field, bool enabled) {
         if (ev_ready && enabled) {
@@ -194,7 +265,7 @@ ISP_ErrCode ISP::measure_gpu_path(
         return elapsed_ms(ev->*field, true);
     };
 
-    ISP_StageTimingsMs timings{};
+    
 
     const size_t row_bytes = static_cast<size_t>(width) * sizeof(float);
     for (int y = 0; y < height; ++y) {
@@ -210,6 +281,7 @@ ISP_ErrCode ISP::measure_gpu_path(
         return ISP_ErrCode::Exception;
     }
     ev_stop(&GpuPipelineEvents::h2d, true);
+    timing_guard.mark_done(GpuTimingGuard::H2D);
 
     float* d_raw_cur = ctx.d_raw_in;
     // 1. WBL（in-place on d_raw_cur）
@@ -219,6 +291,7 @@ ISP_ErrCode ISP::measure_gpu_path(
         isp_gpu::launch_wbl_cuda(d_raw_cur, width, height, black, white, ctx.stream);
     }
     ev_stop(&GpuPipelineEvents::wbl, run_wbl);
+    timing_guard.mark_done(GpuTimingGuard::WBL);
 
     // 2. Bayer Gain / AWB（依 CFA 排列套用 2x2 gain）
     const bool run_awb = getParamBool(ISP_BoolParamKey::DO_AWB) && cam_mul.size() >= 3;
@@ -229,6 +302,7 @@ ISP_ErrCode ISP::measure_gpu_path(
         isp_gpu::launch_bayer_gain_cuda(d_raw_cur, width, height, gain, ctx.stream);
     }
     ev_stop(&GpuPipelineEvents::awb, run_awb);
+    timing_guard.mark_done(GpuTimingGuard::AWB);
 
     // 3. Normalize（若 Norm_Target > 0，套用 gain = Norm_Target 縮放）
     float norm_gain_applied = 1.0f;
@@ -242,6 +316,7 @@ ISP_ErrCode ISP::measure_gpu_path(
         did_normalize = true;
     }
     ev_stop(&GpuPipelineEvents::normalize, run_norm);
+    timing_guard.mark_done(GpuTimingGuard::NORM);
     (void)norm_gain_applied;
     (void)did_normalize;
 
@@ -326,16 +401,57 @@ ISP_ErrCode ISP::measure_gpu_path(
         }
     }
     ev_stop(&GpuPipelineEvents::denoise, run_denoise);
+    timing_guard.mark_done(GpuTimingGuard::DENOISE);
     (void)denoise_used_fallback;
 
     // 5. Demosaic（RAW -> BGR，寫入 d_bgr_a）
     float* d_bgr_cur = ctx.d_bgr_a;
     const bool run_demosaic = getParamBool(ISP_BoolParamKey::DO_DEMOSAIC);
     ev_start(&GpuPipelineEvents::demosaic, run_demosaic);
-    if (run_demosaic) {
+    if (run_demosaic) 
+    {
         isp_gpu::launch_demosaic_rggb_cuda(d_raw_cur, d_bgr_cur, width, height, ctx.stream);
+        ev_stop(&GpuPipelineEvents::demosaic, run_demosaic);
+        timing_guard.mark_done(GpuTimingGuard::DEMOSAIC);
     }
-    ev_stop(&GpuPipelineEvents::demosaic, run_demosaic);
+    else
+    {
+        ev_stop(&GpuPipelineEvents::demosaic, false);
+        timing_guard.mark_done(GpuTimingGuard::DEMOSAIC);
+
+        // 1. 跳過 demosaic / ccm / gamma / sharpen / bgr D2H
+        if (d_raw_cur == nullptr || ctx.h_raw == nullptr) {
+            return ISP_ErrCode::Exception;
+        }
+
+        // 1.5. RAW 端 clamp（in-place 寫回 d_raw_cur；若上游還需要保留未 clamp 的 d_raw_cur，改寫到獨立 buffer）
+        isp_gpu::launch_clamp01_raw_cuda(d_raw_cur, width, height, ctx.stream);
+
+        // 2. 把目前最新的 RAW 緩衝區拷回 ctx.h_raw
+        ev_start(&GpuPipelineEvents::d2h, true);
+        if (cudaMemcpyAsync(ctx.h_raw, d_raw_cur, ctx.raw_bytes(),
+            cudaMemcpyDeviceToHost, ctx.stream) != cudaSuccess) {
+            ev_stop(&GpuPipelineEvents::d2h, true);
+            timing_guard.mark_done(GpuTimingGuard::D2H);
+            return ISP_ErrCode::Exception;
+        }
+        cudaStreamSynchronize(ctx.stream); // 確保 CPU 讀 ctx.h_raw 前已完成
+        ev_stop(&GpuPipelineEvents::d2h, true);
+        timing_guard.mark_done(GpuTimingGuard::D2H);
+
+        // 3. 回寫 raw32（假設 raw32 已配置為 CV_32FC1, width x height）
+        const size_t row_bytes = static_cast<size_t>(width) * sizeof(float);
+        for (int y = 0; y < height; ++y) {
+            std::memcpy(
+                raw32.ptr<float>(y),
+                reinterpret_cast<const uint8_t*>(ctx.h_raw) + y * row_bytes,
+                row_bytes);
+        }
+
+        bgr32.release();
+        return ISP_ErrCode::OK;
+    }
+    
 
     // 6. CCM + Gamma（ping-pong 緩衝，避免同區讀寫衝突）
     const bool run_ccm = getParamBool(ISP_BoolParamKey::DO_CCM) && !cam_rgb.empty() && cam_rgb.rows == 3 && cam_rgb.cols == 3;
@@ -357,39 +473,36 @@ ISP_ErrCode ISP::measure_gpu_path(
         d_bgr_cur = d_bgr_next;
     }
     ev_stop(&GpuPipelineEvents::ccm_gamma, run_ccm_gamma);
+    timing_guard.mark_done(GpuTimingGuard::CCM_GAMMA);
 
     // 7. Sharpen + Clamp（ping-pong）
     const bool run_sharpen = getParamBool(ISP_BoolParamKey::DO_SHARPEN);
     ev_start(&GpuPipelineEvents::sharpen, run_sharpen);
     if (run_sharpen && ctx.d_bgr_b != nullptr) {
         float* d_bgr_next = (d_bgr_cur == ctx.d_bgr_a) ? ctx.d_bgr_b : ctx.d_bgr_a;
-        isp_gpu::launch_sharpen_clamp_cuda(d_bgr_cur, d_bgr_next, width, height, 0.5f, true, ctx.stream);
+        isp_gpu::launch_sharpen_cuda(d_bgr_cur, d_bgr_next, width, height, 0.5f, true, ctx.stream);
         d_bgr_cur = d_bgr_next;
     }
     ev_stop(&GpuPipelineEvents::sharpen, run_sharpen);
+    timing_guard.mark_done(GpuTimingGuard::SHARPEN);
 
-    // 8. D2H（拷回目前最新的 d_bgr_cur）
+    // 8. Clamp
+    isp_gpu::launch_clamp01_bgr_cuda(d_bgr_cur, d_bgr_cur, width, height, ctx.stream);
+
+    // 9. D2H（拷回目前最新的 d_bgr_cur）
     ev_start(&GpuPipelineEvents::d2h, true);
     if (cudaMemcpyAsync(ctx.h_bgr, d_bgr_cur, ctx.bgr_bytes(),
         cudaMemcpyDeviceToHost, ctx.stream) != cudaSuccess) {
         ev_stop(&GpuPipelineEvents::d2h, true);
+        timing_guard.mark_done(GpuTimingGuard::D2H);
         return ISP_ErrCode::Exception;
     }
     ev_stop(&GpuPipelineEvents::d2h, true);
+    timing_guard.mark_done(GpuTimingGuard::D2H);
 
     if (cudaStreamSynchronize(ctx.stream) != cudaSuccess) {
         return ISP_ErrCode::Exception;
     }
-
-    timings.h2d_or_pack = ev_elapsed(&GpuPipelineEvents::h2d, true);
-    timings.wbl = ev_elapsed(&GpuPipelineEvents::wbl, run_wbl);
-    timings.awb = ev_elapsed(&GpuPipelineEvents::awb, run_awb);
-    timings.normalize = ev_elapsed(&GpuPipelineEvents::normalize, run_norm);
-    timings.denoise = ev_elapsed(&GpuPipelineEvents::denoise, run_denoise);
-    timings.demosaic = ev_elapsed(&GpuPipelineEvents::demosaic, run_demosaic);
-    timings.ccm = ev_elapsed(&GpuPipelineEvents::ccm_gamma, run_ccm_gamma);
-    timings.sharpen = ev_elapsed(&GpuPipelineEvents::sharpen, run_sharpen);
-    timings.d2h_or_convert = ev_elapsed(&GpuPipelineEvents::d2h, true);
 
     // Host 端將 h_bgr 拷回 bgr32
     const auto t_bgr0 = clock::now();
@@ -406,11 +519,7 @@ ISP_ErrCode ISP::measure_gpu_path(
     }
 
     timings.d2h_or_convert += std::chrono::duration<double, std::milli>(clock::now() - t_bgr0).count();
-    timings.total_ms = std::chrono::duration<double, std::milli>(clock::now() - t_total_start).count();
 
-    if (out_timings) {
-        *out_timings = timings;
-    }
     return ISP_ErrCode::OK;
 }
 

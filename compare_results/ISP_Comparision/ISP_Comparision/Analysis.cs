@@ -32,6 +32,8 @@ namespace ISP_Comparison
     public static class Analysis
     {
         private static readonly object _metricLock = new object();
+        private static SessionOptions _lpipsOptions;
+        private static SessionOptions _distsOptions;
         private static InferenceSession _lpipsSession;
         private static InferenceSession _distsSession;
         private static string _lpipsInputA;
@@ -40,6 +42,17 @@ namespace ISP_Comparison
         private static string _distsInputB;
         private static int _metricWidth = 512;
         private static int _metricHeight = 512;
+
+        private static SessionOptions CreateSessionOptions(bool useCuda, int gpuDeviceId)
+        {
+            var opts = new SessionOptions();
+            if (useCuda)
+            {
+                try { opts.AppendExecutionProvider_CUDA(gpuDeviceId); }
+                catch { /* 退回 CPU */ }
+            }
+            return opts;
+        }
 
         /// <summary>
         /// 初始化 LPIPS / DISTS 的 ONNX Runtime Session（可只傳其中一個，或皆為 null 只算 ΔE2000）。
@@ -59,27 +72,30 @@ namespace ISP_Comparison
                 _metricWidth = Math.Max(32, targetWidth);
                 _metricHeight = Math.Max(32, targetHeight);
 
-                var opts = new SessionOptions();
-                if (useCuda)
+                try
                 {
-                    try { opts.AppendExecutionProvider_CUDA(gpuDeviceId); }
-                    catch { /* 退回 CPU */ }
-                }
+                    if (!string.IsNullOrWhiteSpace(lpipsOnnxPath))
+                    {
+                        _lpipsOptions = CreateSessionOptions(useCuda, gpuDeviceId);
+                        _lpipsSession = new InferenceSession(lpipsOnnxPath, _lpipsOptions);
+                        var names = _lpipsSession.InputNames;
+                        _lpipsInputA = names[0];
+                        _lpipsInputB = names.Count > 1 ? names[1] : names[0];
+                    }
 
-                if (!string.IsNullOrWhiteSpace(lpipsOnnxPath))
-                {
-                    _lpipsSession = new InferenceSession(lpipsOnnxPath, opts);
-                    var names = _lpipsSession.InputNames;
-                    _lpipsInputA = names[0];
-                    _lpipsInputB = names.Count > 1 ? names[1] : names[0];
+                    if (!string.IsNullOrWhiteSpace(distsOnnxPath))
+                    {
+                        _distsOptions = CreateSessionOptions(useCuda, gpuDeviceId);
+                        _distsSession = new InferenceSession(distsOnnxPath, _distsOptions);
+                        var names = _distsSession.InputNames;
+                        _distsInputA = names[0];
+                        _distsInputB = names.Count > 1 ? names[1] : names[0];
+                    }
                 }
-
-                if (!string.IsNullOrWhiteSpace(distsOnnxPath))
+                catch
                 {
-                    _distsSession = new InferenceSession(distsOnnxPath, opts);
-                    var names = _distsSession.InputNames;
-                    _distsInputA = names[0];
-                    _distsInputB = names.Count > 1 ? names[1] : names[0];
+                    DisposeVisualMetricsLocked();
+                    throw;
                 }
             }
         }
@@ -94,12 +110,23 @@ namespace ISP_Comparison
 
         private static void DisposeVisualMetricsLocked()
         {
-            if (_lpipsSession != null) { _lpipsSession.Dispose(); _lpipsSession = null; }
-            if (_distsSession != null) { _distsSession.Dispose(); _distsSession = null; }
+            SafeDispose(ref _lpipsSession);
+            SafeDispose(ref _distsSession);
+            SafeDispose(ref _lpipsOptions);
+            SafeDispose(ref _distsOptions);
+
             _lpipsInputA = null;
             _lpipsInputB = null;
             _distsInputA = null;
             _distsInputB = null;
+        }
+
+        private static void SafeDispose<T>(ref T obj) where T : class, IDisposable
+        {
+            if (obj == null) return;
+            try { obj.Dispose(); }
+            catch { /* 避免卸載階段例外打斷關窗 */ }
+            finally { obj = null; }
         }
 
         /// <summary>

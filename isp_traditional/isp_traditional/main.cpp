@@ -182,7 +182,7 @@ int main() {
         isp.setParamBool(ISP_BoolParamKey::DO_AWB, true) != ISP_ErrCode::OK ||
         isp.setParamBool(ISP_BoolParamKey::DO_DENOISE, true) != ISP_ErrCode::OK ||
         isp.setParamBool(ISP_BoolParamKey::DO_NORMALIZE, true) != ISP_ErrCode::OK ||
-        isp.setParamBool(ISP_BoolParamKey::DO_DEMOSAIC, true) != ISP_ErrCode::OK ||
+        isp.setParamBool(ISP_BoolParamKey::DO_DEMOSAIC, false) != ISP_ErrCode::OK ||
         isp.setParamBool(ISP_BoolParamKey::DO_CCM, true) != ISP_ErrCode::OK ||
         isp.setParamBool(ISP_BoolParamKey::DO_GAMMA, true) != ISP_ErrCode::OK ||
         isp.setParamBool(ISP_BoolParamKey::DO_SHARPEN, true) != ISP_ErrCode::OK) {
@@ -199,7 +199,7 @@ int main() {
 
     cv::Mat bgr32;
     ISP_StageTimingsMs out_timings;
-    //ec = isp.measure(raw32, bgr32, height, width, black, white, 0.18, cam_mul, cam_rgb, modelPath);
+    //ec = isp.measure(raw32, bgr32, height, width, black, white, 0.18, cam_mul, cam_rgb, modelPath, &out_timings);
     ISP_ErrCode err = isp.measure_gpu_path(
         raw32,
         bgr32,
@@ -214,7 +214,15 @@ int main() {
         &out_timings
     );
 
-    isp.showPreview(bgr32, "White Level Normalization", 0.5);
+    if (!bgr32.empty())
+    {
+        isp.showPreview(bgr32, "White Level Normalization", 0.5);
+    }
+    else
+    {
+        isp.showPreview(raw32, "White Level Normalization", 0.5);
+    }
+    
 
 
     //printFloatMatStats("raw32_after", raw32);

@@ -1712,6 +1712,7 @@ ISP_ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const
     ISP_ErrCode ec = ISP_ErrCode::OK;
     CpuStageTimer t_total;
     ISP_StageTimingsMs timings{};
+    TimingCommitGuard timing_guard{ out_timings, timings };
     //......................................................................................................//
 
     // 白電平校正
@@ -1866,7 +1867,15 @@ ISP_ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const
         }
         timings.demosaic = t.elapsed_ms();
     }
-    
+    else
+    {
+        cv::threshold(raw32, raw32, 0.0, 0.0, cv::THRESH_TOZERO); // clip <0
+        cv::threshold(raw32, raw32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
+        // 關掉 demosaic：保留 raw32（Bayer），不產出 bgr32
+        bgr32.release(); // 若外層綁定固定指標／緩衝區，改用旗標標記無效而不 release
+        timings.demosaic = 0.0;
+        return ISP_ErrCode::OK;
+    }
 
     //......................................................................................................//
 
@@ -1915,7 +1924,6 @@ ISP_ErrCode ISP::measure(cv::Mat& raw32, cv::Mat& bgr32, const int height, const
     cv::threshold(bgr32, bgr32, 1.0, 1.0, cv::THRESH_TRUNC);  // clip >1
 
     timings.total_ms = t_total.elapsed_ms();
-    *out_timings = timings;
     return ISP_ErrCode::OK;
 }
 

@@ -84,6 +84,30 @@ namespace isp_gpu {
             bgr[out_idx + 2] = r;
         }
 
+        __global__ void clamp01_raw_kernel(float* __restrict__ raw, int width, int height) {
+            int x = blockIdx.x * blockDim.x + threadIdx.x;
+            int y = blockIdx.y * blockDim.y + threadIdx.y;
+            if (x >= width || y >= height) return;
+
+            size_t idx = static_cast<size_t>(y) * width + x;
+            float v = raw[idx];
+            v = fmaxf(0.0f, fminf(1.0f, v));
+            raw[idx] = v;
+        }
+
+        __global__ void clamp01_bgr_kernel(const float* __restrict__ in,
+            float* __restrict__ out,
+            int width, int height) {
+            int x = blockIdx.x * blockDim.x + threadIdx.x;
+            int y = blockIdx.y * blockDim.y + threadIdx.y;
+            if (x >= width || y >= height) return;
+
+            size_t idx = (static_cast<size_t>(y) * width + x) * 3;
+            out[idx + 0] = clamp01(in[idx + 0]);
+            out[idx + 1] = clamp01(in[idx + 1]);
+            out[idx + 2] = clamp01(in[idx + 2]);
+        }
+
         __global__ void ccm_gamma_kernel(const float* __restrict__ in,
             float* __restrict__ out,
             size_t n_pixels,
@@ -117,21 +141,15 @@ namespace isp_gpu {
             out[idx * 3 + 2] = clamp01(or_);
         }
 
-        __global__ void sharpen_clamp_kernel(const float* __restrict__ in,
+        __global__ void sharpen_bgr_kernel(const float* __restrict__ in,
             float* __restrict__ out,
             int width, int height,
-            float strength, bool do_sharpen) {
+            float strength) {
             int x = blockIdx.x * blockDim.x + threadIdx.x;
             int y = blockIdx.y * blockDim.y + threadIdx.y;
             if (x >= width || y >= height) return;
 
             size_t idx = (static_cast<size_t>(y) * width + x) * 3;
-            if (!do_sharpen || strength == 0.0f) {
-                out[idx + 0] = clamp01(in[idx + 0]);
-                out[idx + 1] = clamp01(in[idx + 1]);
-                out[idx + 2] = clamp01(in[idx + 2]);
-                return;
-            }
 
             auto at_c = [&](int px, int py, int c) -> float {
                 px = clamp_int(px, 0, width - 1);
@@ -147,8 +165,7 @@ namespace isp_gpu {
                         at_c(x, y - 1, c) + at_c(x, y + 1, c)) +
                     0.0625f * (at_c(x - 1, y - 1, c) + at_c(x + 1, y - 1, c) +
                         at_c(x - 1, y + 1, c) + at_c(x + 1, y + 1, c));
-                float sharpened = center + strength * (center - blur);
-                out[idx + c] = clamp01(sharpened);
+                out[idx + c] = center + strength * (center - blur);
             }
         }
 
@@ -312,14 +329,33 @@ namespace isp_gpu {
         }
     }
 
-    void launch_sharpen_clamp_cuda(const float* d_bgr_in, float* d_bgr_out,
+    void launch_sharpen_cuda(const float* d_bgr_in, float* d_bgr_out,
         int width, int height,
         float strength, bool do_sharpen,
         cudaStream_t stream) {
         dim3 block(16, 16);
         dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
-        sharpen_clamp_kernel<<<grid, block, 0, stream>>> (
-            d_bgr_in, d_bgr_out, width, height, strength, do_sharpen);
+        sharpen_bgr_kernel <<<grid, block, 0, stream>>> (
+            d_bgr_in, d_bgr_out, width, height, strength);
+    }
+
+    void launch_clamp01_raw_cuda(float* d_raw, int width, int height, cudaStream_t stream) {
+        if (d_raw == nullptr || width <= 0 || height <= 0) return;
+        dim3 block(16, 16);
+        dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
+        clamp01_raw_kernel <<<grid, block, 0, stream>>> (d_raw, width, height);
+    }
+
+    void launch_clamp01_bgr_cuda(const float* d_bgr_in, float* d_bgr_out,
+        int width, int height,
+        cudaStream_t stream) {
+        if (d_bgr_in == nullptr || d_bgr_out == nullptr || width <= 0 || height <= 0) {
+            return;
+        }
+        dim3 block(16, 16);
+        dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
+        clamp01_bgr_kernel <<<grid, block, 0, stream>>> (
+            d_bgr_in, d_bgr_out, width, height);
     }
 
     bool compute_raw_histogram_cuda(

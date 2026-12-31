@@ -154,7 +154,6 @@ namespace ISP_Comparison
             }
         }
 
-
         private void LoadSourceImage(string path)
         {
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
@@ -267,7 +266,6 @@ namespace ISP_Comparison
                 mController1?.ReleaseLastOutputs();
             }
         }
-
 
         private void BtnMeasure2_Click(object sender, EventArgs e)
         {
@@ -752,92 +750,6 @@ namespace ISP_Comparison
             public double TonePeak { get; set; }
         }
 
-        //private void CopyModelsFromSolutionToExe()
-        //{
-        //    // 嘗試向上尋找 .sln 檔案
-        //    var solutionDir = FindSolutionRoot();
-        //    if (solutionDir == null) return;
-
-        //    string modelsSource = Path.Combine(solutionDir.FullName, "ISP_Comparision", "models");
-        //    if (!Directory.Exists(modelsSource)) return;
-
-        //    string exeDir = AppDomain.CurrentDomain.BaseDirectory;
-        //    // 遞迴複製
-        //    CopyDirectoryRecursive(modelsSource, exeDir);
-        //}
-
-        //private DirectoryInfo FindSolutionRoot()
-        //{
-        //    DirectoryInfo dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
-        //    while (dir != null)
-        //    {
-        //        try
-        //        {
-        //            var slnFiles = dir.GetFiles("*.sln", SearchOption.TopDirectoryOnly);
-        //            if (slnFiles != null && slnFiles.Length > 0)
-        //            {
-        //                return dir;
-        //            }
-        //        }
-        //        catch
-        //        {
-        //            // 忽略無權限或 IO 問題
-        //        }
-        //        dir = dir.Parent;
-        //    }
-        //    return null;
-        //}
-
-        //private void CopyDirectoryRecursive(string sourceDir, string targetDir)
-        //{
-        //    // 建立 target 子目錄 models/* 保持結構
-        //    foreach (var dirPath in Directory.GetDirectories(sourceDir, "*", SearchOption.AllDirectories))
-        //    {
-        //        string relative = GetRelativePathCompat(sourceDir, dirPath);
-        //        string destSub = Path.Combine(targetDir, relative);
-        //        if (!Directory.Exists(destSub)) Directory.CreateDirectory(destSub);
-        //    }
-
-        //    foreach (var filePath in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
-        //    {
-        //        string relative = GetRelativePathCompat(sourceDir, filePath);
-        //        string destPath = Path.Combine(targetDir, relative);
-
-        //        try
-        //        {
-        //            string destFolder = Path.GetDirectoryName(destPath);
-        //            if (!Directory.Exists(destFolder)) Directory.CreateDirectory(destFolder);
-        //            File.Copy(filePath, destPath, true); // overwrite
-        //        }
-        //        catch (Exception ex)
-        //        {
-        //            // 不中斷流程，記錄偵錯資訊
-        //            System.Diagnostics.Debug.WriteLine($"Copy file failed: {filePath} -> {destPath} : {ex.Message}");
-        //        }
-        //    }
-        //}
-
-        //private string GetRelativePathCompat(string basePath, string path)
-        //{
-        //    if (string.IsNullOrEmpty(basePath)) return path ?? string.Empty;
-        //    if (string.IsNullOrEmpty(path)) return string.Empty;
-
-        //    // 取得絕對路徑
-        //    string baseFull = Path.GetFullPath(basePath);
-        //    string targetFull = Path.GetFullPath(path);
-
-        //    // 確保 baseFull 以目錄分隔符結尾，否則 MakeRelativeUri 行為會不正確
-        //    if (!baseFull.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal))
-        //        baseFull += Path.DirectorySeparatorChar;
-
-        //    var baseUri = new Uri(baseFull);
-        //    var targetUri = new Uri(targetFull);
-        //    var relUri = baseUri.MakeRelativeUri(targetUri);
-        //    // Uri 會用 '/'，轉回平台分隔符
-        //    string relative = Uri.UnescapeDataString(relUri.ToString()).Replace('/', Path.DirectorySeparatorChar);
-        //    return relative;
-        //}
-
         private void SetAutoVersionTitle(string baseTitle)
         {
             // 讀取當前 Assembly 的版本號 (Major.Minor.Build.Revision)
@@ -917,6 +829,11 @@ namespace ISP_Comparison
         private void ckb_UseCUDA_CheckedChanged(object sender, EventArgs e)
         {
 
+        }
+
+        private void DemoForm_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            Analysis.DisposeVisualMetrics();
         }
     }
 }

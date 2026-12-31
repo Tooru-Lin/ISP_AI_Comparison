@@ -1,6 +1,5 @@
 #ifndef ISP_ABI_TYPES_H
 #define ISP_ABI_TYPES_H
-
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -62,6 +61,22 @@ extern "C" {
         double d2h_or_convert;
         double total_ms;
     } ISP_StageTimingsMs;
+
+    struct TimingCommitGuard {
+        ISP_StageTimingsMs* dst = nullptr;
+        const ISP_StageTimingsMs* src = nullptr;
+        bool commit = true;
+
+        TimingCommitGuard(ISP_StageTimingsMs* out_dst, const ISP_StageTimingsMs& in_src)
+            : dst(out_dst), src(&in_src) {
+        }
+
+        ~TimingCommitGuard() {
+            if (commit && dst != nullptr && src != nullptr) {
+                *dst = *src;
+            }
+        }
+    };
 
 #ifdef __cplusplus
 }

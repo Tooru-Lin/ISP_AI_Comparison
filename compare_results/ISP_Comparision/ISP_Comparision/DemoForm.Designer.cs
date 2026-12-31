@@ -58,13 +58,11 @@ namespace ISP_Comparison
         private Label lblDeltaE2000_P95_1;
         private Label lblLpips1;
         private Label lblDists1;
-        private PictureBox pbToneCurve1;
 
         private Label lbl_DeltaE2000_Mean2;
         private Label lblDeltaE2000_P95_2;
         private Label lblLpips2;
         private Label lblDists2;
-        private PictureBox pbToneCurve2;
 
         private Label lblBWTime1;
         private Label lblAWBTime1;
@@ -156,13 +154,11 @@ namespace ISP_Comparison
             this.lbl_DeltaE2000_Mean1 = new System.Windows.Forms.Label();
             this.lblDeltaE2000_P95_1 = new System.Windows.Forms.Label();
             this.lblLpips1 = new System.Windows.Forms.Label();
-            this.pbToneCurve1 = new System.Windows.Forms.PictureBox();
             this.panelMetrics2 = new System.Windows.Forms.Panel();
             this.lblMetrics2 = new System.Windows.Forms.Label();
             this.lbl_DeltaE2000_Mean2 = new System.Windows.Forms.Label();
             this.lblDeltaE2000_P95_2 = new System.Windows.Forms.Label();
             this.lblLpips2 = new System.Windows.Forms.Label();
-            this.pbToneCurve2 = new System.Windows.Forms.PictureBox();
             this.txtSourcePath = new System.Windows.Forms.TextBox();
             this.btnBrowseSource = new System.Windows.Forms.Button();
             this.lblSource = new System.Windows.Forms.Label();
@@ -176,9 +172,7 @@ namespace ISP_Comparison
             ((System.ComponentModel.ISupportInitialize)(this.pbDisplay1)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.pbDisplay2)).BeginInit();
             this.panelMetrics1.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.pbToneCurve1)).BeginInit();
             this.panelMetrics2.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.pbToneCurve2)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.nud_P50)).BeginInit();
             this.SuspendLayout();
             // 
@@ -878,10 +872,9 @@ namespace ISP_Comparison
             this.panelMetrics1.Controls.Add(this.lblDeltaE2000_P95_1);
             this.panelMetrics1.Controls.Add(this.lblLpips1);
             this.panelMetrics1.Controls.Add(this.lblDists1);
-            this.panelMetrics1.Controls.Add(this.pbToneCurve1);
             this.panelMetrics1.Location = new System.Drawing.Point(1188, 66);
             this.panelMetrics1.Name = "panelMetrics1";
-            this.panelMetrics1.Size = new System.Drawing.Size(520, 210);
+            this.panelMetrics1.Size = new System.Drawing.Size(226, 210);
             this.panelMetrics1.TabIndex = 8;
             // 
             // lblMetrics1
@@ -920,16 +913,6 @@ namespace ISP_Comparison
             this.lblLpips1.TabIndex = 3;
             this.lblLpips1.Text = "Lpips: -";
             // 
-            // pbToneCurve1
-            // 
-            this.pbToneCurve1.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.pbToneCurve1.Location = new System.Drawing.Point(246, 7);
-            this.pbToneCurve1.Name = "pbToneCurve1";
-            this.pbToneCurve1.Size = new System.Drawing.Size(264, 181);
-            this.pbToneCurve1.SizeMode = System.Windows.Forms.PictureBoxSizeMode.StretchImage;
-            this.pbToneCurve1.TabIndex = 24;
-            this.pbToneCurve1.TabStop = false;
-            // 
             // panelMetrics2
             // 
             this.panelMetrics2.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
@@ -938,11 +921,10 @@ namespace ISP_Comparison
             this.panelMetrics2.Controls.Add(this.lblDeltaE2000_P95_2);
             this.panelMetrics2.Controls.Add(this.lblLpips2);
             this.panelMetrics2.Controls.Add(this.lblDists2);
-            this.panelMetrics2.Controls.Add(this.pbToneCurve2);
             this.panelMetrics2.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
             this.panelMetrics2.Location = new System.Drawing.Point(1188, 442);
             this.panelMetrics2.Name = "panelMetrics2";
-            this.panelMetrics2.Size = new System.Drawing.Size(520, 213);
+            this.panelMetrics2.Size = new System.Drawing.Size(226, 213);
             this.panelMetrics2.TabIndex = 9;
             // 
             // lblMetrics2
@@ -980,16 +962,6 @@ namespace ISP_Comparison
             this.lblLpips2.Size = new System.Drawing.Size(220, 20);
             this.lblLpips2.TabIndex = 3;
             this.lblLpips2.Text = "Lpips: -";
-            // 
-            // pbToneCurve2
-            // 
-            this.pbToneCurve2.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.pbToneCurve2.Location = new System.Drawing.Point(246, 9);
-            this.pbToneCurve2.Name = "pbToneCurve2";
-            this.pbToneCurve2.Size = new System.Drawing.Size(264, 181);
-            this.pbToneCurve2.SizeMode = System.Windows.Forms.PictureBoxSizeMode.StretchImage;
-            this.pbToneCurve2.TabIndex = 24;
-            this.pbToneCurve2.TabStop = false;
             // 
             // txtSourcePath
             // 
@@ -1082,7 +1054,7 @@ namespace ISP_Comparison
             // 
             this.ckb_Metrics.AutoSize = true;
             this.ckb_Metrics.Font = new System.Drawing.Font("微軟正黑體", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.ckb_Metrics.Location = new System.Drawing.Point(1602, 19);
+            this.ckb_Metrics.Location = new System.Drawing.Point(1297, 19);
             this.ckb_Metrics.Name = "ckb_Metrics";
             this.ckb_Metrics.Size = new System.Drawing.Size(117, 24);
             this.ckb_Metrics.TabIndex = 28;
@@ -1092,7 +1064,7 @@ namespace ISP_Comparison
             // DemoForm
             // 
             this.BackColor = System.Drawing.SystemColors.AppWorkspace;
-            this.ClientSize = new System.Drawing.Size(1744, 822);
+            this.ClientSize = new System.Drawing.Size(1428, 822);
             this.Controls.Add(this.ckb_Metrics);
             this.Controls.Add(this.ckb_UseCUDA);
             this.Controls.Add(this.btn_P50Switch);
@@ -1109,14 +1081,13 @@ namespace ISP_Comparison
             this.Controls.Add(this.panelMetrics2);
             this.Name = "DemoForm";
             this.Text = "ISP Comparison";
+            this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.DemoForm_FormClosing);
             this.gbPipeline1.ResumeLayout(false);
             this.gbPipeline2.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)(this.pbDisplay1)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.pbDisplay2)).EndInit();
             this.panelMetrics1.ResumeLayout(false);
-            ((System.ComponentModel.ISupportInitialize)(this.pbToneCurve1)).EndInit();
             this.panelMetrics2.ResumeLayout(false);
-            ((System.ComponentModel.ISupportInitialize)(this.pbToneCurve2)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.nud_P50)).EndInit();
             this.ResumeLayout(false);
             this.PerformLayout();
