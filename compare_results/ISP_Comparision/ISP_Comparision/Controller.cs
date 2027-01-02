@@ -505,7 +505,7 @@ namespace ISP_Comparison
 
             try
             {
-                ReleaseLastOutputs();
+                //ReleaseLastOutputs();
 
                 // 解析 inputs
                 string rawPath = null;
@@ -659,7 +659,7 @@ namespace ISP_Comparison
                 outputs["Output_Color"] = Output_Color;
                 outputs["Output_Grey"] = Output_Grey;
                 outputs["Timings"] = timings;
-
+                TrackMat(Output_Color);
             }
             catch (Exception ex)
             {
@@ -675,15 +675,6 @@ namespace ISP_Comparison
             return ErrCode;
         }
 
-        private static void ExtractMeasureOutputs(
-            Dictionary<string, object> outputs,
-            ref ISP_Mat? outputColor,
-            ref ISP_Mat? outputGrey)
-        {
-            if (outputs == null || outputs.Count == 0) return;
-            if (outputs.TryGetValue("Output_Color", out object oc) && oc is ISP_Mat ocmat) outputColor = ocmat;
-            if (outputs.TryGetValue("Output_Grey", out object ch) && ch is ISP_Mat chmat) outputGrey = chmat;
-        }
         private void TrackMat(ISP_Mat mat)
         {
             if (mat.data == IntPtr.Zero) return;

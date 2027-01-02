@@ -169,28 +169,41 @@ namespace isp_gpu {
             }
         }
 
-        __global__ void raw_hist256_kernel(
-            const float* __restrict__ d_raw, size_t n,
-            float inv_max, uint32_t* __restrict__ d_hist) {
-            __shared__ uint32_t s_hist[256];
-            int tid = threadIdx.x;
-            if (tid < 256) s_hist[tid] = 0;
-            __syncthreads();
+        __global__ void rggb_g_hist256_kernel(
+            const float* __restrict__ d_raw,
+            int width,
+            int height,
+            float inv_max_val,
+            uint32_t* __restrict__ d_hist)
+        {
+            const int half_w = width / 2;
+            const int half_h = height / 2;
+            const int total_pairs = half_w * half_h;
 
-            size_t idx = static_cast<size_t>(blockIdx.x) * blockDim.x + tid;
-            size_t stride = static_cast<size_t>(blockDim.x) * gridDim.x;
-            for (size_t i = idx; i < n; i += stride) {
-                float v = d_raw[i];
-                if (!isfinite(v) || v < 0.0f) v = 0.0f;
-                int bin = static_cast<int>(v * inv_max * 255.0f);
-                if (bin > 255) bin = 255;
+            const int tid = blockIdx.x * blockDim.x + threadIdx.x;
+            const int stride = blockDim.x * gridDim.x;
+
+            for (int idx = tid; idx < total_pairs; idx += stride) {
+                const int gx = idx % half_w;
+                const int gy = idx / half_w;
+
+                const int x = gx * 2;
+                const int y = gy * 2;
+
+                // Gr=(x+1, y), Gb=(x, y+1) -> ¹ï»ô CPU ªº (G1 + G2) * 0.5f
+                const float gr = d_raw[static_cast<size_t>(y) * width + (x + 1)];
+                const float gb = d_raw[static_cast<size_t>(y + 1) * width + x];
+                float g_avg = 0.5f * (gr + gb);
+
+                if (g_avg < 0.0f) g_avg = 0.0f;
+                float norm = g_avg * inv_max_val;
+                if (norm > 1.0f) norm = 1.0f;
+
+                int bin = static_cast<int>(norm * 255.0f);
                 if (bin < 0) bin = 0;
-                atomicAdd(&s_hist[bin], 1u);
-            }
-            __syncthreads();
+                if (bin > 255) bin = 255;
 
-            if (tid < 256 && s_hist[tid] > 0) {
-                atomicAdd(&d_hist[tid], s_hist[tid]);
+                atomicAdd(&d_hist[bin], 1u);
             }
         }
 
@@ -358,10 +371,12 @@ namespace isp_gpu {
             d_bgr_in, d_bgr_out, width, height);
     }
 
-    bool compute_raw_histogram_cuda(
+    bool compute_rggb_g_histogram_cuda(
         const float* d_raw, int width, int height,
-        float max_val, uint32_t h_hist[256], cudaStream_t stream) {
+        float max_val, uint32_t h_hist[256], cudaStream_t stream)
+    {
         if (!d_raw || width <= 0 || height <= 0 || max_val <= 0.0f) return false;
+        if ((width % 2) != 0 || (height % 2) != 0) return false;
 
         uint32_t* d_hist = nullptr;
         if (cudaMallocAsync(&d_hist, sizeof(uint32_t) * 256, stream) != cudaSuccess) {
@@ -372,12 +387,14 @@ namespace isp_gpu {
             return false;
         }
 
-        const size_t n = static_cast<size_t>(width) * height;
+        const size_t total_pairs = static_cast<size_t>(width / 2) * static_cast<size_t>(height / 2);
         const int block = 256;
-        int grid = static_cast<int>((n + block - 1) / block);
+        int grid = static_cast<int>((total_pairs + block - 1) / block);
         if (grid > 1024) grid = 1024;
+        if (grid < 1) grid = 1;
 
-        raw_hist256_kernel<<<grid, block, 0, stream>>>(d_raw, n, 1.0f / max_val, d_hist);
+        rggb_g_hist256_kernel << <grid, block, 0, stream >> > (
+            d_raw, width, height, 1.0f / max_val, d_hist);
 
         cudaError_t err = cudaMemcpyAsync(
             h_hist, d_hist, sizeof(uint32_t) * 256, cudaMemcpyDeviceToHost, stream);

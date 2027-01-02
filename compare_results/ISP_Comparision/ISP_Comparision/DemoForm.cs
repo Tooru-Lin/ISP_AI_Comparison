@@ -244,8 +244,6 @@ namespace ISP_Comparison
                     lblDists1.Text = "Dists: " + GetMetricText(outputs, "DISTS", "F4");
                 }
 
-                
-
 
                 // 顯示影像
                 if (outputColor.HasValue && outputColor.Value.data != IntPtr.Zero)
@@ -264,6 +262,10 @@ namespace ISP_Comparison
             {
                 // 由 Controller 統一呼叫 wrapper 的 FreeISPMat
                 mController1?.ReleaseLastOutputs();
+
+                // 3. 清空 outputs Dictionary
+                outputs?.Clear();
+                outputs = null;
             }
         }
 
@@ -324,46 +326,46 @@ namespace ISP_Comparison
             {
                 // 由 Controller 統一呼叫 wrapper 的 FreeISPMat
                 mController2?.ReleaseLastOutputs();
+
+                // 3. 清空 outputs Dictionary
+                outputs?.Clear();
+                outputs = null;
             }
         }
-
 
         private void RunMeasureWithGt(
             Controller Controller,
             Dictionary<string, object> inputs,
             out Dictionary<string, object> outputs)
         {
-            outputs = new Dictionary<string, object>();
+            outputs = null;
 
             string originalImagePath = null;
             if (inputs != null && inputs.TryGetValue("ImagePath", out object pathObj))
                 originalImagePath = pathObj as string;
 
+            // 1. 直接讓 Measure 填出 outputs
+            Controller.Measure(inputs, out outputs);
+            if (outputs == null)
+                outputs = new Dictionary<string, object>();
+
             ISP_Mat? outputColor = null;
             ISP_Mat? outputGrey = null;
-            Dictionary<string, object> shortOutputs;
-
-            // 1. 先跑原本的 short/低曝光影像
-            Controller.Measure(inputs, out shortOutputs);
-            ExtractMeasureOutputs(shortOutputs, ref outputColor, ref outputGrey);
-
-            if (shortOutputs != null)
-            {
-                foreach (KeyValuePair<string, object> kv in shortOutputs)
-                    outputs[kv.Key] = kv.Value;
-            }
+            ExtractMeasureOutputs(outputs, ref outputColor, ref outputGrey);
 
             if (!outputColor.HasValue || outputColor.Value.data == IntPtr.Zero)
                 return;
 
             ISP_Mat outMat = outputColor.Value;
 
-            // 2. 用前 5 碼找 long 曝光檔，再送進同一套 Measure 取得 GT
+            // 2. 找 long 曝光檔並跑 GT
             string gtPath = Analysis.ResolveLongExposurePath(originalImagePath);
             if (string.IsNullOrEmpty(gtPath) || !File.Exists(gtPath))
                 return;
 
-            Dictionary<string, object> gtInputs = new Dictionary<string, object>(inputs);
+            Dictionary<string, object> gtInputs = inputs != null
+                ? new Dictionary<string, object>(inputs)
+                : new Dictionary<string, object>();
             gtInputs["ImagePath"] = gtPath;
 
             Dictionary<string, object> gtOutputs;
@@ -379,7 +381,7 @@ namespace ISP_Comparison
             ISP_Mat gtMat = gtColor.Value;
             VisualSimilarityResult sim = Analysis.ComputeVisualSimilarity(in outMat, in gtMat, alignGain: true);
 
-            // 3. 把 GT 與量化指標寫進 outputs
+            // 3. 直接往 outputs 補上 GT 與指標
             outputs["GT_Color"] = gtMat;
             if (gtGrey.HasValue)
                 outputs["GT_Grey"] = gtGrey.Value;

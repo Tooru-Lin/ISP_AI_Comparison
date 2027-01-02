@@ -32,6 +32,7 @@ extern "C" {
         int width,
         int height,
         cudaStream_t stream,
+        int radius = 3,
         float sigma_color = 0.15f,
         float sigma_space = 4.0f);
 

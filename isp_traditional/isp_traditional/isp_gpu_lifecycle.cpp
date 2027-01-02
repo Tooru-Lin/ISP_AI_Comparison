@@ -192,21 +192,19 @@ namespace {
     float apply_p50_normalize_cuda(
         float* d_raw, int width, int height,
         float norm_target, cudaStream_t stream,
-        float max_val = 1.0f, float min_gain = 0.1f, float max_gain = 500.0f) {
+        float max_val = 1.0f) {
         if (!d_raw || width <= 0 || height <= 0 || norm_target <= 0.0f) return 1.0f;
 
         uint32_t hist[256]{};
-        if (!isp_gpu::compute_raw_histogram_cuda(d_raw, width, height, max_val, hist, stream)) {
+        if (!isp_gpu::compute_rggb_g_histogram_cuda(d_raw, width, height, max_val, hist, stream)) {
             return 1.0f;
         }
 
-        const size_t total = static_cast<size_t>(width) * height;
+        const uint64_t total = static_cast<uint64_t>(width / 2) * static_cast<uint64_t>(height / 2);
         const float p50 = estimate_p50_from_hist(hist, total, max_val);
         if (p50 <= 1e-6f) return 1.0f;
 
         float gain = norm_target / p50;
-        if (gain < min_gain) gain = min_gain;
-        if (gain > max_gain) gain = max_gain;
 
         if (std::fabs(gain - 1.0f) > 1e-4f) {
             isp_gpu::BayerGain2x2 g{ gain, gain, gain, gain };

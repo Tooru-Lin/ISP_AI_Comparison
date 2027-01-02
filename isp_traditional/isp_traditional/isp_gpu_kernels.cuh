@@ -36,7 +36,7 @@ namespace isp_gpu {
         int width, int height, cudaStream_t stream);
 
     // 計算 [0, max_val] 範圍的 256-bin 直方圖（h_hist 長度為 256，函式內會同步）
-    bool compute_raw_histogram_cuda(
+    bool compute_rggb_g_histogram_cuda(
         const float* d_raw, int width, int height,
         float max_val, uint32_t h_hist[256], cudaStream_t stream);
 

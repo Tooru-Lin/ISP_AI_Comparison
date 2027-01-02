@@ -12,6 +12,7 @@ ISP_AI_Comparison
 ## 🗂 版本更新紀錄
 | 版號 | 更新內容 | 日期 |
 |:--------|:------------|------:|
+| v0.0.39.0102 | 1. Fix memory leaking <br> | 2027/01/02 |
 | v0.0.38.1231 | 1. Fix wrong timing<br>2. Fix Onnx Runtime mismatch <br> | 2026/12/31 |
 | v0.0.37.1230 | 1. Add quantitative Metrics in C# UI<br> | 2026/12/30 |
 | v0.0.36.1230 | 1. Fix timing estimate problem in isp_gpu_context<br> | 2026/12/30 |
